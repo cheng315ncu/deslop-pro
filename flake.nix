@@ -1,5 +1,5 @@
 {
-  description = "deslop-please";
+  description = "deslop-pro";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -42,7 +42,7 @@
           manifest = (pkgs.lib.importTOML ./Cargo.toml).package;
         in
         {
-          # `nix run github:deterministic-machines/deslop-please`
+          # `nix run github:cheng315ncu/deslop-pro`
           packages.default = rustPlatform.buildRustPackage {
             pname = manifest.name;
             inherit (manifest) version;
@@ -63,7 +63,7 @@
               inherit (manifest) description;
               homepage = manifest.repository;
               license = pkgs.lib.licenses.mit;
-              mainProgram = manifest.name;
+              mainProgram = "deslop";
             };
           };
 

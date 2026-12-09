@@ -21,7 +21,7 @@ permissions:
 # Same pin as flake.nix: 1.99.0, minimal profile, plus the components below.
 jobs:
   check:
-    name: fmt + clippy + test + deslop-please
+    name: fmt + clippy + test + deslop
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -58,9 +58,9 @@ jobs:
       - name: Test
         run: cargo test --release --locked
 
-      # The last line of the report is `deslop-please: ok` or
-      # `deslop-please: N errors, well done!`; it becomes the README badge.
-      - name: deslop-please on itself, with no allowlist
+      # The last line of the report is `deslop: ok` or
+      # `deslop: N errors, well done!`; it becomes the README badge.
+      - name: deslop on itself, with no allowlist
         id: slop
         run: |
           set +e
@@ -73,7 +73,7 @@ jobs:
             *) exit "$status" ;;
           esac
           # CARGO_TERM_COLOR=always colors the report: drop the escapes.
-          message=$(tail -n 1 "$RUNNER_TEMP/slop.txt" | sed -E 's/\x1b\[[0-9;]*m//g; s/^deslop-please: //; s/, well done!$//')
+          message=$(tail -n 1 "$RUNNER_TEMP/slop.txt" | sed -E 's/\x1b\[[0-9;]*m//g; s/^deslop: //; s/, well done!$//')
           echo "message=$message" >> "$GITHUB_OUTPUT"
           echo "color=$color" >> "$GITHUB_OUTPUT"
           exit "$status"

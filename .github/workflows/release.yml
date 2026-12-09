@@ -67,7 +67,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
-      ARCHIVE: deslop-please-${{ matrix.target }}-v${{ needs.version.outputs.version }}.tar.gz
+      ARCHIVE: deslop-pro-${{ matrix.target }}-v${{ needs.version.outputs.version }}.tar.gz
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +91,7 @@ jobs:
 
       - name: Package
         run: |
-          tar -czf "$ARCHIVE" -C target/${{ matrix.target }}/release deslop-please
+          tar -czf "$ARCHIVE" LICENSE -C target/${{ matrix.target }}/release deslop
           shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
 
       - uses: actions/upload-artifact@v4

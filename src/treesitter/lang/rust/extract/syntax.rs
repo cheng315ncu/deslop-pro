@@ -479,7 +479,7 @@ const MUTATING: [&str; 24] = [
 /// Calls that overwrite what they are called on through a shared reference.
 pub(super) const OVERWRITES: [&str; 5] = ["replace", "set", "store", "swap", "take"];
 
-/// Calls that only pass a value on, from deslop-please's PASSES.
+/// Calls that only pass a value on, from the PASSES query.
 pub(super) const PASSES: [&str; 32] = [
     "Ok",
     "Some",

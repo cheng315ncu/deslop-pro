@@ -230,7 +230,7 @@ pub fn node_line(node: Node<'_>) -> u32 {
     (node.start_position().row as u32).saturating_add(1)
 }
 
-/// Count lines in `source` (matches `deslop-please`: every newline-delimited line).
+/// Count lines in `source` (matches `deslop`: every newline-delimited line).
 pub fn line_count(source: &str) -> usize {
     if source.is_empty() {
         0

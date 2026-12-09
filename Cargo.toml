@@ -1,10 +1,10 @@
 [package]
-name = "deslop-please"
+name = "deslop-pro"
 version = "0.2.0"
 edition = "2024"
 description = "An opinionated linter to remove sloppy code: deep modules, narrow interfaces."
 license = "MIT"
-repository = "https://github.com/deterministic-machines/deslop-please"
+repository = "https://github.com/cheng315ncu/deslop-pro"
 readme = "README.md"
 keywords = ["lint", "architecture", "modules", "tree-sitter"]
 categories = ["development-tools", "command-line-utilities"]
@@ -12,7 +12,11 @@ categories = ["development-tools", "command-line-utilities"]
 # is just the tool.
 include = ["/src", "/README.md", "/LICENSE"]
 
-# `cargo binstall deslop-please` fetches the binaries the release workflow builds.
+[[bin]]
+name = "deslop"
+path = "src/main.rs"
+
+# `cargo binstall deslop-pro` fetches the binaries the release workflow builds.
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }-v{ version }{ archive-suffix }"
 pkg-fmt = "tgz"

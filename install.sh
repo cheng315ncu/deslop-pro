@@ -1,21 +1,22 @@
 #!/bin/sh
-# Installs deslop-please from the binaries on its GitHub releases, for a
+# Installs deslop from the binaries on its GitHub releases, for a
 # machine without a Rust toolchain:
 #
-#   curl -fsSL https://raw.githubusercontent.com/deterministic-machines/deslop-please/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/cheng315ncu/deslop-pro/main/install.sh | sh
 #
-# DESLOP_PLEASE_VERSION picks the release (`0.2.0`), the latest by default.
-# DESLOP_PLEASE_INSTALL_DIR is where the binary goes, `~/.local/bin` by default.
+# DESLOP_VERSION picks the release (`0.2.0`), the latest by default.
+# DESLOP_INSTALL_DIR is where the binary goes, `~/.local/bin` by default.
 
 # All in a function, so a download cut short runs nothing.
 main() {
     set -eu
-    repo=https://github.com/deterministic-machines/deslop-please
-    name=deslop-please
+    repo=https://github.com/cheng315ncu/deslop-pro
+    name=deslop
+    package=deslop-pro
 
     target=$(target)
     downloader
-    version=${DESLOP_PLEASE_VERSION:-}
+    version=${DESLOP_VERSION:-${DESLOP_PLEASE_VERSION:-}}
     if [ -z "$version" ]; then
         # The latest release redirects to its tag's page.
         page=$(latest "$repo/releases/latest") || page=
@@ -25,13 +26,13 @@ main() {
         esac
     fi
     version=${version#v}
-    dir=${DESLOP_PLEASE_INSTALL_DIR:-$HOME/.local/bin}
+    dir=${DESLOP_INSTALL_DIR:-${DESLOP_PLEASE_INSTALL_DIR:-$HOME/.local/bin}}
 
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
 
-    archive=$name-$target-v$version.tar.gz
+    archive=$package-$target-v$version.tar.gz
     url=$repo/releases/download/v$version/$archive
     say "downloading $url"
     fetch "$url" "$tmp/$archive" || fail "cannot download $url"
@@ -76,7 +77,7 @@ target() {
         Linux-x86_64 | Linux-amd64) echo x86_64-unknown-linux-musl ;;
         Linux-aarch64 | Linux-arm64) echo aarch64-unknown-linux-musl ;;
         Darwin-arm64 | Darwin-aarch64) echo aarch64-apple-darwin ;;
-        *) fail "no prebuilt binary for $os on $cpu; build it with: cargo install $name" ;;
+        *) fail "no prebuilt binary for $os on $cpu; build it with: cargo install $package" ;;
     esac
 }
 

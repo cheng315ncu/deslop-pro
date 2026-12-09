@@ -1,4 +1,4 @@
-//! End-to-end tests of `deslop-please` on small workspaces across Rust,
+//! End-to-end tests of `deslop` on small workspaces across Rust,
 //! TypeScript/JavaScript, Go, and Python.
 //!
 //! A fixture family is a base workspace in `tests/fixtures/<family>` and its
@@ -8,8 +8,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const TOOL: &str = "deslop-please";
-const PROGRAM: &str = env!("CARGO_BIN_EXE_deslop-please");
+const TOOL: &str = "deslop";
+const PROGRAM: &str = env!("CARGO_BIN_EXE_deslop");
 
 /// A copy of `fixture`, with `variant`'s files over it, to run `test` in.
 fn workspace(fixture: &str, variant: Option<&str>, test: &str) -> PathBuf {

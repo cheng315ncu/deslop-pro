@@ -1,27 +1,34 @@
-# deslop-please
+# deslop-pro
 
-[![slop](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdeterministic-machines%2Fdeslop-please%2Fbadges%2Fslop.json)](https://github.com/deterministic-machines/deslop-please/actions/workflows/ci.yml?query=branch%3Amain)
-[![test](https://github.com/deterministic-machines/deslop-please/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/deterministic-machines/deslop-please/actions/workflows/ci.yml?query=branch%3Amain)
-[![crates.io](https://img.shields.io/crates/v/deslop-please.svg)](https://crates.io/crates/deslop-please)
-[![crates.io downloads](https://img.shields.io/crates/d/deslop-please?label=crates.io%20downloads)](https://crates.io/crates/deslop-please)
-[![release downloads](https://img.shields.io/github/downloads/deterministic-machines/deslop-please/total?label=release%20downloads)](https://github.com/deterministic-machines/deslop-please/releases)
+[![slop](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcheng315ncu%2Fdeslop-pro%2Fbadges%2Fslop.json)](https://github.com/cheng315ncu/deslop-pro/actions/workflows/ci.yml?query=branch%3Amain)
+[![test](https://github.com/cheng315ncu/deslop-pro/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cheng315ncu/deslop-pro/actions/workflows/ci.yml?query=branch%3Amain)
 
 An opinionated linter to remove sloppy code. It follows [*A Philosophy of Software Design*](https://www.amazon.com/Philosophy-Software-Design-John-Ousterhout/dp/1732102201): 
 **deep** modules, **narrow** interfaces. 
 
 
+Deslop Pro is an independent MIT-licensed continuation of [deslop-please](https://github.com/deterministic-machines/deslop-please).
+
+## Install
+
+Install the `deslop` command from source or run it with Nix.
+
 ```bash
-cargo install deslop-please
-# or, without Rust, a prebuilt binary for Linux or Apple Silicon:
-curl -fsSL https://raw.githubusercontent.com/deterministic-machines/deslop-please/main/install.sh | sh
-# or with Nix:
-nix run github:deterministic-machines/deslop-please
+cargo install --locked --git https://github.com/cheng315ncu/deslop-pro
+nix run github:cheng315ncu/deslop-pro
+```
+
+Once a release is published, install the `deslop-pro` package from crates.io or download a prebuilt Linux or Apple Silicon binary.
+
+```bash
+cargo install --locked deslop-pro
+curl -fsSL https://raw.githubusercontent.com/cheng315ncu/deslop-pro/main/install.sh | sh
 ```
 
 Supports Rust, TypeScript, JavaScript, Go and Python. More languages are welcome as long as they have a [`tree-sitter`](https://tree-sitter.github.io/tree-sitter/) grammar.
 
 ```bash
-> deslop-please
+> deslop
 
 error[field-leak]: `RunQueue::items` is known outside `RunQueue`: 4 places in 2 modules
   --> src/sched/policy.rs:7:1
@@ -35,13 +42,13 @@ error[field-leak]: `RunQueue::items` is known outside `RunQueue`: 4 places in 2 
       also known outside: head
       kept: limit
 
-deslop-please: 65535 errors, well done!
+deslop: 65535 errors, well done!
 ```
 
 Pass `--lang` to check one language (`rust`, `typescript`/`ts`/`js`, `go`, `python`/`py`):
 
 ```bash
-deslop-please --lang ts
+deslop --lang ts
 ```
 
 `junk-drawer` reports modules with at least eight disconnected groups of entities that callers use from at least two other modules. A shared type or helper can connect the entities into one group.
@@ -55,15 +62,15 @@ deslop-please --lang ts
 Sure, let's just mute them:
 
 ```bash
-deslop-please --update-allow .deslop-please.allow  
-deslop-please --allow .deslop-please.allow 
+deslop --update-allow .deslop.allow
+deslop --allow .deslop.allow
 ```
 
 ### Add to your `AGENTS.md`
 
 ```markdown
--  Run [`deslop-please`](https://github.com/deterministic-machines/deslop-please) to check for sloppy code structure.
--  Errors flagged by `deslop-please` must be fixed from first principles, don't do mechanical moves to hide them.
+-  Run [`deslop`](https://github.com/cheng315ncu/deslop-pro) to check for sloppy code structure.
+-  Errors flagged by `deslop` must be fixed from first principles, don't do mechanical moves to hide them.
     - `module-cycle` & `tangle`: what is the indented layer of abstraction? Which module should be at which layer?
     - `field-leak` & `shallow-module`: Why we have these fields/functions at all? What are the patterns of use? Can they be hidden behind a narrow interface? Don't fix each leak one at a time, fix them holistically.
     - `time-in-test`: what is the test waiting for? Wait for that itself, or pass the clock in and let the test set it.

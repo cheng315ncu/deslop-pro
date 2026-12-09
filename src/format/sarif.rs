@@ -125,6 +125,7 @@ fn result_json(diagnostic: &Diagnostic) -> Value {
             "text": message,
         },
         "partialFingerprints": {
+            // Keep the fingerprint property stable for existing SARIF consumers.
             "deslop-please/v1": diagnostic.key,
         },
     });
