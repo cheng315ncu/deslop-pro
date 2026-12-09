@@ -14,7 +14,7 @@ Deslop Pro is an independent MIT-licensed continuation of [deslop-please](https:
 Install the `deslop` command from source or run it with Nix.
 
 ```bash
-cargo install --locked --git https://github.com/cheng315ncu/deslop-pro
+cargo install --locked --git https://github.com/cheng315ncu/deslop-pro deslop-pro
 nix run github:cheng315ncu/deslop-pro
 ```
 
