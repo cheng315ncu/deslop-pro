@@ -22,7 +22,11 @@ struct Uses {
     other: BTreeSet<ItemId>,
 }
 
-pub(super) fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
+pub(super) fn check(
+    model: &Model,
+    scope: Option<NodeId>,
+    drawers: &BTreeSet<NodeId>,
+) -> Vec<Diagnostic> {
     let mut uses: BTreeMap<ItemId, Uses> = BTreeMap::new();
     for reference in &model.references {
         if reference.test {
@@ -91,6 +95,8 @@ pub(super) fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
             continue;
         };
         let target = match target {
+            // A shared module of disconnected helpers gives no sound destination.
+            Owner::Module(module) if drawers.contains(&module) => continue,
             Owner::Module(module) => model.tree.display(module),
             Owner::Type(id) => {
                 let ty = &model.items[id.index()];

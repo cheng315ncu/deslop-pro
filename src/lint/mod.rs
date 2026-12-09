@@ -203,9 +203,10 @@ pub fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
     diagnostics.extend(clocks::check(model, scope));
     diagnostics.extend(pass_through_chain::check(model, scope));
     diagnostics.extend(boolean_trap::check(model, scope));
-    diagnostics.extend(feature_envy::check(model, scope));
+    let (drawers, junk_drawer_diagnostics) = junk_drawer::check(model, &graph, scope);
+    diagnostics.extend(feature_envy::check(model, scope, &drawers));
     diagnostics.extend(hollow_test::check(model, scope));
-    diagnostics.extend(junk_drawer::check(model, &graph, scope));
+    diagnostics.extend(junk_drawer_diagnostics);
     diagnostics.extend(parrot_comment::check(model, scope));
     diagnostics.extend(silent_fallback::check(model, scope));
     diagnostics.extend(speculative_abstraction::check(model, scope));

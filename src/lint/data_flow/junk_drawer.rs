@@ -11,7 +11,11 @@ struct Interface {
     consumers: BTreeSet<NodeId>,
 }
 
-pub(super) fn check(model: &Model, graph: &Graph, scope: Option<NodeId>) -> Vec<Diagnostic> {
+pub(super) fn check(
+    model: &Model,
+    graph: &Graph,
+    scope: Option<NodeId>,
+) -> (BTreeSet<NodeId>, Vec<Diagnostic>) {
     let home = |thing: ThingId| graph.things[thing.index()].home;
     let is_type = |thing: ThingId| {
         model.items[graph.things[thing.index()].item.index()].kind == ItemKind::Type
@@ -63,19 +67,22 @@ pub(super) fn check(model: &Model, graph: &Graph, scope: Option<NodeId>) -> Vec<
                 .push((implementor, implemented));
         }
     }
-    interfaces
-        .into_iter()
-        .filter(|(module, interface)| {
-            in_scope(&model.tree, scope, *module)
-                && interface.entities.len() > HELD_IN_MIND
-                && interface.consumers.len() >= 2
-        })
-        .filter_map(|(module, interface)| {
-            let links = links.get(&module).map_or(&[][..], Vec::as_slice);
-            let count = components(&interface.entities, links);
-            (count > HELD_IN_MIND).then(|| diagnostic(model, graph, module, &interface, count))
-        })
-        .collect()
+    let mut drawers = BTreeSet::new();
+    let mut diagnostics = Vec::new();
+    for (module, interface) in interfaces {
+        if interface.entities.len() <= HELD_IN_MIND || interface.consumers.len() < 2 {
+            continue;
+        }
+        let links = links.get(&module).map_or(&[][..], Vec::as_slice);
+        let count = components(&interface.entities, links);
+        if count > HELD_IN_MIND {
+            drawers.insert(module);
+            if in_scope(&model.tree, scope, module) {
+                diagnostics.push(diagnostic(model, graph, module, &interface, count));
+            }
+        }
+    }
+    (drawers, diagnostics)
 }
 
 /// How many groups `links` join `entities` into.
