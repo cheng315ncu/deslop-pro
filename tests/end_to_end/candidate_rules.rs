@@ -332,6 +332,22 @@ fn feature_envy_reports_a_stable_scoped_diagnostic() {
     assert!(keys(&fixed).is_empty());
 }
 
+#[test]
+fn feature_envy_needs_a_cohesive_module_even_when_the_target_is_out_of_scope() {
+    let disconnected = workspace("junk_drawer", None, "feature-envy-disconnected-target");
+    let connected = workspace(
+        "junk_drawer",
+        Some("connected"),
+        "feature-envy-connected-target",
+    );
+    let scope = "junk_drawer_fixture::first";
+    assert_eq!(
+        configured_keys(&connected, &[scope]),
+        ["feature-envy junk_drawer_fixture::first::sum"]
+    );
+    assert!(configured_keys(&disconnected, &[scope]).is_empty());
+}
+
 fn feature_envy_findings(fixture: &str, variant: Option<&str>) -> Vec<serde_json::Value> {
     let test = format!("{fixture}-{}", variant.unwrap_or("base"));
     let directory = workspace(fixture, variant, &test);
