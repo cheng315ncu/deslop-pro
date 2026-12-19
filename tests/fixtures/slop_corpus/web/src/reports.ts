@@ -25,6 +25,7 @@ export function average(prices: number[]): number {
   return prices.length === 0 ? 0 : subtotal(prices) / prices.length;
 }
 
+// expect: tramp-data param=prices
 export function overLimit(prices: number[], limit: number): boolean {
   return taxableAmount(prices) > limit;
 }

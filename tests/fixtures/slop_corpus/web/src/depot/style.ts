@@ -75,6 +75,7 @@ export function holdOrder(queue: number[], order: number, fileHandle: { close():
   fileHandle.close();
 }
 
+// clean: feature-envy
 export function sensorReadout(kelvin: number, channel: number, corner: [number, number]): string {
   const start = origin();
   const far = new Point(...corner);

@@ -38,6 +38,7 @@ class OrderController:
         self._service = service
 
     # expect: pass-through-chain
+    # expect: tramp-data param=order_id
     def load_units(self, order_id: int) -> int | None:
         return self._service.load_units(order_id)
 

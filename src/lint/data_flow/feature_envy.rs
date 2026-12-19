@@ -18,6 +18,7 @@ struct Uses {
     /// The items it works with: fields it reads or writes, functions it
     /// calls, constants it reads, variants it makes or matches.
     work: BTreeSet<ItemId>,
+    formatted_work: BTreeSet<ItemId>,
     /// Everything else it names, which can only show that it is at home.
     other: BTreeSet<ItemId>,
 }
@@ -45,6 +46,9 @@ pub(super) fn check(
         };
         if works {
             entry.work.insert(reference.item);
+            if reference.in_formatted_return {
+                entry.formatted_work.insert(reference.item);
+            }
         } else {
             entry.other.insert(reference.item);
         }
@@ -94,6 +98,20 @@ pub(super) fn check(
         }) else {
             continue;
         };
+        // Formatting a result from multiple owners is work at the call site.
+        // A format string that uses only the target's work says nothing about ownership.
+        if matches!(target, Owner::Module(_))
+            && uses
+                .formatted_work
+                .iter()
+                .any(|&item| owner(model, item) == target)
+            && uses
+                .formatted_work
+                .iter()
+                .any(|&item| owner(model, item) != target)
+        {
+            continue;
+        }
         let target = match target {
             // A shared module of disconnected helpers gives no sound destination.
             Owner::Module(module) if drawers.contains(&module) => continue,

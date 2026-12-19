@@ -80,6 +80,7 @@ func HoldOrder(queue []int, order int, fileHandle []byte) ([]int, []byte) {
 	return queue, fileHandle
 }
 
+// clean: feature-envy
 func SensorReadout(kelvin float64, channel byte, cornerX, cornerY int) string {
 	start := geometry.Origin()
 	far := geometry.At(cornerX, cornerY)

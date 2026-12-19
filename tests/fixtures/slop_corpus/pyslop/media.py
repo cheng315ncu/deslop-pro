@@ -20,6 +20,7 @@ def rating_budget(prices: list[int]) -> str:
 
 
 # clean: feature-envy
+# expect: tramp-data param=prices
 def display_budget(prices: list[int], frames: int) -> str:
     size = _display_size(frames)
     return f"{size}: {reports.round_for_display(prices)}"

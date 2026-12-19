@@ -58,6 +58,11 @@ jobs:
       - name: Test
         run: cargo test --release --locked
 
+      - name: Verify slop corpus
+        run: |
+          cargo build --release --locked --bin deslop
+          python3 -B tests/slop_corpus/check.py target/release/deslop tests/fixtures/slop_corpus --strict
+
       # The last line of the report is `deslop: ok` or
       # `deslop: N errors, well done!`; it becomes the README badge.
       - name: deslop on itself, with no allowlist

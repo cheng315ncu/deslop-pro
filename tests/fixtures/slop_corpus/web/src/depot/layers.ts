@@ -3,6 +3,7 @@ import { clampPercent, median } from "./common.ts";
 class OrderRepository {
   private readonly rows = new Map<number, number>();
 
+  // expect: tramp-data param=id
   loadUnits(id: number): number | undefined {
     return this.rows.get(id);
   }

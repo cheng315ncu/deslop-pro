@@ -98,6 +98,7 @@ func FebruarySlots(year int) (bool, int) {
 	return common.IsLeapYear(year), common.DaysInFebruary(year)
 }
 
+// expect: feature-envy
 func ShiftedBay(x, y int) int {
 	moved := geometry.Translate(geometry.At(x, y), 2, -1)
 	return geometry.Quadrant(geometry.MirrorX(moved))

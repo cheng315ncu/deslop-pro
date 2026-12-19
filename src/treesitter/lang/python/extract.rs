@@ -337,6 +337,7 @@ impl<'a, 't> Extractor<'a, 't> {
         self.refs.push((
             node.start_byte(),
             RawRef {
+                byte: node.start_byte(),
                 receiver_binding: None,
                 line: node_line(node),
                 scope: ModuleScope::FileRoot,
@@ -1136,6 +1137,7 @@ impl<'a, 't> Extractor<'a, 't> {
                 parameter_forwards,
                 locals: facts.locals,
                 computes,
+                formatted_return: super::super::formatted_return::python(body),
                 forwarding_candidate: forwarding,
                 accessor_candidate: accessor,
             });

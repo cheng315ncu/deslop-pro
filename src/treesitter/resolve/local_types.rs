@@ -96,6 +96,11 @@ impl Resolver {
                 self.references.push(Reference {
                     file: FileId::new(index),
                     line: raw.line,
+                    in_formatted_return: holder
+                        .and_then(|holder| by_item.get(&holder))
+                        .and_then(|decl| decl.body_summary.as_ref())
+                        .and_then(|body| body.formatted_return.as_ref())
+                        .is_some_and(|range| range.contains(&raw.byte)),
                     from,
                     holder,
                     item,

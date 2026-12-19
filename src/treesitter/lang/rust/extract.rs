@@ -294,7 +294,8 @@ impl Extractor<'_> {
         self.emit_imports(&nodes.imports);
         self.emit_refs(&nodes.refs);
         self.emit_computes(&nodes.computes);
-        self.emit_bodies(&functions);
+        let format_macro_scopes = self.format_macro_scopes(&nodes.macros);
+        self.emit_bodies(&functions, &format_macro_scopes);
         self.summary
             .hollow_tests
             .extend(crate::treesitter::lang::hollow_test::scan(
@@ -603,6 +604,21 @@ impl Extractor<'_> {
         let mut cursor = node.walk();
         node.named_children(&mut cursor)
             .any(|child| child.kind() == "visibility_modifier" && self.text(child) == "pub")
+    }
+
+    /// A `macro_rules!` definition is visible after its declaration through the end of its scope.
+    fn format_macro_scopes(&self, macros: &[Node<'_>]) -> Vec<std::ops::Range<usize>> {
+        macros
+            .iter()
+            .filter_map(|&node| {
+                let name = self.text(node.child_by_field_name("name")?);
+                let scope = node.parent()?;
+                (name.trim_start_matches("r#") == "format"
+                    && !self.scope.is_skipped_at(node.start_byte())
+                    && self.built(node))
+                .then(|| node.end_byte()..scope.end_byte())
+            })
+            .collect()
     }
 
     /// Trait impls written in a `macro_rules!` template, as `impl` items: one

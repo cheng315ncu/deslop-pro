@@ -390,6 +390,8 @@ pub enum ItemKind {
 pub struct Reference {
     pub file: FileId,
     pub line: u32,
+    /// The holder directly returns a formatting expression containing this reference.
+    pub in_formatted_return: bool,
     /// The module it is written in.
     pub from: NodeId,
     /// The innermost item whose definition holds it: a function, type, field,
@@ -569,6 +571,7 @@ pub mod tests {
             self.model.references.push(Reference {
                 file: FileId::new(file.expect("a module of the sample's")),
                 line: u32::try_from(self.model.references.len()).unwrap() + 1,
+                in_formatted_return: false,
                 from,
                 holder: Some(holder),
                 item,

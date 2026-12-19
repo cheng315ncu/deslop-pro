@@ -1,6 +1,7 @@
 import { currentPrice } from "./abstractions.ts";
 
 // expect: pass-through-chain
+// expect: tramp-data param=units
 export function orderPrice(units: number): number {
   return priceService(units);
 }
