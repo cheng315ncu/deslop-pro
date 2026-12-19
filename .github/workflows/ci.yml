@@ -1,6 +1,7 @@
 name: test
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -44,11 +45,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Format
-        run: cargo fmt --check
-
-      - name: Clippy
-        run: cargo clippy --release --all-targets --locked -- -D warnings
+      - name: Run pre-commit checks
+        run: |
+          python3 -m pip install 'pre-commit>=4,<5'
+          pre-commit run --all-files --show-diff-on-failure
 
       - name: Build musl target
         env:
