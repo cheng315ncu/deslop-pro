@@ -149,6 +149,12 @@ A fallible operation loses its error when it is assigned to a discard pattern, o
 
 `draft(options) → arrange(settings) → layout(config) → print(config)` carries one parameter through three calls before the last function uses it. Each call must resolve to a workspace function, and the intervening functions must pass the value unchanged. Other arguments can change on the way.
 
+## Development
+
+Run `cargo test --release --locked` and the [corpus check](tests/slop_corpus/README.md)
+when changing a lint. CI checks expected diagnostics, clean examples and
+unmarked findings across all 12 candidate rules.
+
 ## License
 
 MIT

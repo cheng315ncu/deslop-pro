@@ -1,7 +1,7 @@
 """Check a candidate against the slop corpus with standard-library Python."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 import json
 import os
@@ -14,6 +14,11 @@ import sys
 EXISTING = frozenset({
     "module-cycle", "tangle", "field-leak", "shallow-module", "wide-directory", "long-file"
 })
+CANDIDATES = {
+    "pass-through-chain", "thin-wrapper", "junk-drawer", "speculative-abstraction",
+    "feature-envy", "swallowed-error", "silent-fallback", "tramp-data",
+    "boolean-trap", "parrot-comment", "hollow-test", "structural-clone",
+}
 SOURCE = {".rs", ".go", ".py", ".js", ".ts"}
 MARKER = re.compile(r"^\s*(?://|#)\s*(expect|clean):\s*([a-z-]+)((?:\s+\w+=[\w-]+)*)\s*$")
 LOCATION = re.compile(r"(?<![\w/.-])([\w./-]+\.(?:rs|go|py|js|ts)):(\d+)\b")
@@ -175,8 +180,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("corpus", type=Path)
-    parser.add_argument("--rule", action="append", default=[])
+    parser.add_argument("--rule", action="append", help="limit to a rule (repeatable)")
+    parser.add_argument("--strict", action="store_true", help="fail on unmarked findings")
     args = parser.parse_args()
+    selected = set(args.rule or CANDIDATES)
     corpus = args.corpus.resolve()
     markers = list(read_markers(corpus))
     if not markers:
@@ -192,13 +199,17 @@ def main():
         diagnostics = report["diagnostics"]
         if report["count"] != len(diagnostics) or report["ok"] != (result.returncode == 0):
             raise ValueError("linter status disagrees with its JSON diagnostics")
-        failures, unmarked = check(markers, diagnostics, set(args.rule))
+        failures, unmarked = check(markers, diagnostics, selected)
     except (ValueError, KeyError, TypeError) as error:
         parser.exit(2, f"invalid linter report: {error}\n")
+    counts = Counter(marker.rule for marker in markers if marker.rule in selected)
+    findings = Counter(diagnostic["lint"] for diagnostic in diagnostics)
+    for rule in sorted(selected):
+        print(f"{rule}: {counts[rule]} markers, {findings[rule]} diagnostics")
     for finding in [*failures, *unmarked]:
         print(finding, file=sys.stderr)
-    print(f"{len(failures)} mismatches and {len(unmarked)} unmarked findings")
-    return bool(failures)
+    print(f"{sum(counts.values())} markers, {len(failures)} mismatches and {len(unmarked)} unmarked findings")
+    return bool(failures or (args.strict and unmarked))
 
 
 if __name__ == "__main__":
