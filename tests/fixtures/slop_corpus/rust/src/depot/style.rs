@@ -87,6 +87,7 @@ pub(crate) fn hold_order(queue: &mut Vec<u32>, order: u32, file_handle: &mut Vec
     file_handle.clear();
 }
 
+// clean: feature-envy
 pub(crate) fn sensor_readout(kelvin: f64, channel: u8, corner: (i32, i32)) -> String {
     let start = geometry::origin();
     let far = geometry::point(corner.0, corner.1);

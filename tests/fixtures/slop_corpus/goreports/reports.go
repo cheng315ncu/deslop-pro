@@ -36,6 +36,7 @@ func Average(prices []int) int {
 	return Subtotal(prices) / len(prices)
 }
 
+// expect: tramp-data param=prices
 func OverLimit(prices []int, limit int) bool {
 	return TaxableAmount(prices) > limit
 }

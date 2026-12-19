@@ -25,6 +25,7 @@ def average(prices: list[int]) -> int:
     return subtotal(prices) // len(prices) if prices else 0
 
 
+# expect: tramp-data param=prices
 def over_limit(prices: list[int], limit: int) -> bool:
     return taxable_amount(prices) > limit
 

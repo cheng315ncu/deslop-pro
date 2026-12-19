@@ -1,6 +1,7 @@
 use crate::abstractions;
 
 // expect: pass-through-chain
+// expect: tramp-data param=units
 pub(crate) fn order_price(units: u32) -> u32 {
     price_service(units)
 }

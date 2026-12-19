@@ -4,6 +4,7 @@ from .abstractions import current_price
 
 
 # expect: pass-through-chain
+# expect: tramp-data param=units
 def order_price(units: int) -> int:
     return _price_service(units)
 

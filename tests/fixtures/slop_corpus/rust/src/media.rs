@@ -23,6 +23,7 @@ pub(crate) fn rating_budget(prices: &[u32]) -> String {
 }
 
 // clean: feature-envy
+// expect: tramp-data param=prices
 pub(crate) fn display_budget(prices: &[u32], frames: usize) -> String {
     let size = display_size(frames);
     let rounded = reports::round_for_display(prices);

@@ -42,6 +42,7 @@ type OrderController struct {
 }
 
 // expect: pass-through-chain
+// expect: tramp-data param=id
 func (c *OrderController) LoadUnits(id int) (int, bool) {
 	return c.service.loadUnits(id)
 }

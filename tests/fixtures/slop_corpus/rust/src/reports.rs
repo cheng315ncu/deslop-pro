@@ -27,6 +27,7 @@ pub(crate) fn average(prices: &[u32]) -> u32 {
         .unwrap_or(0)
 }
 
+// expect: tramp-data param=prices
 pub(crate) fn over_limit(prices: &[u32], limit: u32) -> bool {
     taxable_amount(prices) > limit
 }

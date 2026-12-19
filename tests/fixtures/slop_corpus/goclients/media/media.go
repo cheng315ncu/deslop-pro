@@ -22,6 +22,7 @@ func RatingBudget(prices []int) string {
 }
 
 // clean: feature-envy
+// expect: tramp-data param=prices
 func DisplayBudget(prices []int, frames int) string {
 	size := displaySize(frames)
 	return fmt.Sprintf("%s: %d", size, goreports.RoundForDisplay(prices))

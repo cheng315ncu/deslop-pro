@@ -67,6 +67,7 @@ def hold_order(queue: list[int], order: int, file_handle: list[bytes]) -> None:
     file_handle.clear()
 
 
+# clean: feature-envy
 def sensor_readout(kelvin: float, channel: int, corner: tuple[int, int]) -> str:
     start = geometry.origin()
     far = geometry.Point(*corner)

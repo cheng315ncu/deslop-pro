@@ -48,6 +48,7 @@ pub(crate) struct OrderController {
 
 impl OrderController {
     // expect: pass-through-chain
+    // expect: tramp-data param=id
     pub(crate) fn load_units(&self, id: u32) -> Option<u32> {
         self.service.load_units(id)
     }

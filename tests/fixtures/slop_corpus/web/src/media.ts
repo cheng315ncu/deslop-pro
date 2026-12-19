@@ -20,6 +20,7 @@ export function ratingBudget(prices: number[]): string {
 }
 
 // clean: feature-envy
+// expect: tramp-data param=prices
 export function displayBudget(prices: number[], frames: number): string {
   const size = displaySize(frames);
   return `${size}: ${roundForDisplay(prices)}`;

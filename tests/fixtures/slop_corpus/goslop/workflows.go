@@ -3,6 +3,7 @@ package goslop
 import "strings"
 
 // expect: pass-through-chain
+// expect: tramp-data param=units
 func OrderPrice(units int) int {
 	return priceService(units)
 }

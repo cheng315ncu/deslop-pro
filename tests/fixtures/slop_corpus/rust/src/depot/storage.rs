@@ -79,6 +79,7 @@ pub(crate) fn february_slots(year: u32) -> (bool, u32) {
     (common::is_leap_year(year), common::days_in_february(year))
 }
 
+// expect: feature-envy
 pub(crate) fn shifted_bay(x: i32, y: i32) -> u8 {
     let moved = geometry::translate(geometry::point(x, y), 2, -1);
     geometry::quadrant(geometry::mirror_x(moved))
