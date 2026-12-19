@@ -287,6 +287,7 @@ impl<'a, 't> Extractor<'a, 't> {
     fn push_ref(&mut self, node: Node, kind: RawRefKind, access: AccessMode) {
         let holder = self.index.holder_at(node.start_byte());
         let reference = RawRef {
+            byte: node.start_byte(),
             receiver_binding: None,
             line: node_line(node),
             scope: ModuleScope::FileRoot,
@@ -1058,6 +1059,7 @@ impl<'a, 't> Extractor<'a, 't> {
                 parameter_forwards,
                 locals: facts.locals,
                 computes,
+                formatted_return: super::super::formatted_return::typescript(body),
                 forwarding_candidate: forwarding,
                 accessor_candidate: accessor,
             });

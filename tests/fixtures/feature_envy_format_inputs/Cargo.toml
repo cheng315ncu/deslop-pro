@@ -1,0 +1,6 @@
+[package]
+name = "format_inputs"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]

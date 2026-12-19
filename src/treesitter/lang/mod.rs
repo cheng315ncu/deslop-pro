@@ -1,6 +1,7 @@
 //! Language frontend abstraction and workspace layout discovery types.
 
 mod boolean_trap;
+mod formatted_return;
 pub mod go;
 mod hollow_test;
 mod parameter_flow;

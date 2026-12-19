@@ -348,6 +348,42 @@ fn feature_envy_needs_a_cohesive_module_even_when_the_target_is_out_of_scope() {
     assert!(configured_keys(&disconnected, &[scope]).is_empty());
 }
 
+#[test]
+fn feature_envy_still_reports_formatting_one_owners_work() {
+    let directory = workspace("feature_envy", Some("formatted"), "feature-envy-formatted");
+    assert_eq!(keys(&directory), ["feature-envy feature_envy::measure"]);
+}
+
+#[test]
+fn feature_envy_distinguishes_same_line_work_from_format_inputs() {
+    let findings = feature_envy_findings("feature_envy_format_inputs", None);
+    let mut keys: Vec<_> = findings
+        .iter()
+        .map(|finding| finding["key"].as_str().unwrap())
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "example.com/format-inputs::SameLine",
+            "format-inputs/web/javascript::sameLine",
+            "format-inputs/web/typescript::sameLine",
+            "format_inputs::same_line",
+            "rendering::same_line",
+        ],
+    );
+}
+
+#[test]
+fn feature_envy_reports_work_in_a_shadowed_rust_format_macro() {
+    let findings = feature_envy_findings("feature_envy", Some("shadowed_format"));
+    let keys: Vec<_> = findings
+        .iter()
+        .map(|finding| finding["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["feature_envy::measure"]);
+}
+
 fn feature_envy_findings(fixture: &str, variant: Option<&str>) -> Vec<serde_json::Value> {
     let test = format!("{fixture}-{}", variant.unwrap_or("base"));
     let directory = workspace(fixture, variant, &test);

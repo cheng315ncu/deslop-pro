@@ -288,6 +288,7 @@ impl Extractor<'_> {
             return;
         }
         self.summary.refs.push(RawRef {
+            byte: at,
             receiver_binding: None,
             line: self.line(node),
             scope: self.scope.module_at(at),
@@ -312,6 +313,7 @@ impl Extractor<'_> {
             return;
         }
         self.summary.refs.push(RawRef {
+            byte: at,
             receiver_binding: None,
             line: self.line(node),
             scope: self.scope.module_at(at),
@@ -733,7 +735,11 @@ impl Extractor<'_> {
         PASSES.contains(&name) || self.is_param(node, name)
     }
 
-    pub(super) fn emit_bodies(&mut self, functions: &[(LocalDeclId, Node<'_>)]) {
+    pub(super) fn emit_bodies(
+        &mut self,
+        functions: &[(LocalDeclId, Node<'_>)],
+        format_macro_scopes: &[std::ops::Range<usize>],
+    ) {
         for &(id, node) in functions {
             // A trait's required method declares a signature and has no body.
             if node.child_by_field_name("body").is_none() {
@@ -788,6 +794,13 @@ impl Extractor<'_> {
                 parameter_forwards,
                 locals,
                 computes,
+                formatted_return: node.child_by_field_name("body").and_then(|body| {
+                    crate::treesitter::lang::formatted_return::rust(
+                        body,
+                        |node| self.text(node),
+                        format_macro_scopes,
+                    )
+                }),
                 forwarding_candidate: forwarding,
                 accessor_candidate: accessor,
             });

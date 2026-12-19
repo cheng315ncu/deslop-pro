@@ -436,6 +436,8 @@ pub struct FunctionBodySummary {
     pub locals: Vec<LocalBinding>,
     /// True if the body performs computation (operators, control flow, macros, non-pass calls).
     pub computes: bool,
+    /// Byte range of the directly returned formatting expression in the source file.
+    pub formatted_return: Option<std::ops::Range<usize>>,
     pub forwarding_candidate: Option<ForwardingCandidate>,
     pub accessor_candidate: Option<AccessorCandidate>,
 }
@@ -471,6 +473,8 @@ pub enum RawRefKind {
 
 #[derive(Debug, Clone)]
 pub struct RawRef {
+    /// Start of the reference in the source file, in bytes.
+    pub byte: usize,
     pub line: u32,
     pub scope: ModuleScope,
     pub holder: Option<LocalDeclId>,

@@ -159,6 +159,7 @@ fn signature(params: &[(&str, Option<TypeExpr>)], ret: Option<TypeExpr>) -> Func
 
 fn reference(line: u32, holder: Option<u32>, kind: RawRefKind, access: AccessMode) -> RawRef {
     RawRef {
+        byte: 0,
         receiver_binding: None,
         line,
         scope: ModuleScope::FileRoot,
