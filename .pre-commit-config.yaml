@@ -1,0 +1,26 @@
+minimum_pre_commit_version: "4.0.0"
+repos:
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: Rust formatting
+        language: system
+        entry: cargo fmt --check
+        files: '^(src/.*\.rs|tests/.*\.rs|Cargo\.toml|rustfmt\.toml)$'
+        pass_filenames: false
+      - id: cargo-clippy
+        name: Clippy
+        language: system
+        entry: cargo clippy --release --all-targets --locked -- -D warnings
+        files: '^(src/|tests/|Cargo\.(toml|lock)$|\.cargo/)'
+        pass_filenames: false
+      - id: installer-syntax
+        name: Installer shell syntax
+        language: system
+        entry: sh -n
+        files: '^install\.sh$'
+      - id: pre-commit-config
+        name: Validate pre-commit configuration
+        language: system
+        entry: pre-commit validate-config
+        files: '^\.pre-commit-config\.yaml$'

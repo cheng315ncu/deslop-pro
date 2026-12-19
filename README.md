@@ -18,10 +18,9 @@ cargo install --locked --git https://github.com/cheng315ncu/deslop-pro deslop-pr
 nix run github:cheng315ncu/deslop-pro
 ```
 
-Once a release is published, install the `deslop-pro` package from crates.io or download a prebuilt Linux or Apple Silicon binary.
+Once a GitHub release is published, download a prebuilt Linux or Apple Silicon binary.
 
 ```bash
-cargo install --locked deslop-pro
 curl -fsSL https://raw.githubusercontent.com/cheng315ncu/deslop-pro/main/install.sh | sh
 ```
 
@@ -151,9 +150,38 @@ A fallible operation loses its error when it is assigned to a discard pattern, o
 
 ## Development
 
+With Rust, rustfmt, Clippy and pre-commit 4.x on your PATH, run these
+commands once per clone. Git worktrees share the hook.
+
+```sh
+pre-commit install --allow-missing-config
+pre-commit run --all-files
+```
+
+Commits check Rust formatting, Clippy, installer syntax and hook configuration
+when relevant files change. The first Clippy run builds dependencies.
+GitHub Actions runs all hooks on pull requests and pushes to `main`,
+then builds the musl target, tests the CLI and runs it on this repository.
+
 Run `cargo test --release --locked` and the [corpus check](tests/slop_corpus/README.md)
 when changing a lint. CI checks expected diagnostics, clean examples and
 unmarked findings across all 12 candidate rules.
+
+## Releases
+
+Run **Actions → release → Run workflow** to test CI and download the three
+archives and SHA-256 files without publishing. Pull requests changing the
+release workflow or installer also exercise packaging.
+
+To publish, merge the version bump in `Cargo.toml` and `Cargo.lock` into
+`main`, then push a matching `v<version>` tag. CI and all three native
+binary checks must pass before publication. GitHub Releases receives
+Linux x86-64 and ARM64 musl builds and an Apple Silicon build.
+
+Set `CARGO_REGISTRY_TOKEN` in the `release` environment or repository
+secrets to publish `deslop-pro` to crates.io first. A registry publish
+failure blocks the GitHub release. Without the token only GitHub binaries
+are published.
 
 ## License
 
