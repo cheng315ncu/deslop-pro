@@ -1127,6 +1127,8 @@ impl<'a, 't> Extractor<'a, 't> {
                 None
             };
             let stub = is_stub(body, self.syntax.source.as_bytes());
+            let formatted_return =
+                super::super::formatted_return::python(body, |node| self.text(node));
             let decl = &mut self.summary.decls[id.0 as usize];
             decl.self_is_shared_ref = self_is_shared_ref;
             if stub {
@@ -1137,7 +1139,7 @@ impl<'a, 't> Extractor<'a, 't> {
                 parameter_forwards,
                 locals: facts.locals,
                 computes,
-                formatted_return: super::super::formatted_return::python(body),
+                formatted_return,
                 forwarding_candidate: forwarding,
                 accessor_candidate: accessor,
             });

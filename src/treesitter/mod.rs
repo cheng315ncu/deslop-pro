@@ -171,7 +171,7 @@ fn declares_cargo_workspace(manifest: &Path) -> bool {
 /// Whether `manifest` is a `package.json` declaring `"workspaces"`.
 fn declares_js_workspace(manifest: &Path) -> bool {
     std::fs::read_to_string(manifest).is_ok_and(|text| {
-        serde_json::from_str::<serde_json::Value>(&text)
+        serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}'))
             .is_ok_and(|value| value.get("workspaces").is_some())
     })
 }

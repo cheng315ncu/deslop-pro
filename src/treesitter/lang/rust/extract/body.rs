@@ -794,13 +794,15 @@ impl Extractor<'_> {
                 parameter_forwards,
                 locals,
                 computes,
-                formatted_return: node.child_by_field_name("body").and_then(|body| {
-                    crate::treesitter::lang::formatted_return::rust(
-                        body,
-                        |node| self.text(node),
-                        format_macro_scopes,
-                    )
-                }),
+                formatted_return: node
+                    .child_by_field_name("body")
+                    .map_or_else(Vec::new, |body| {
+                        crate::treesitter::lang::formatted_return::rust(
+                            body,
+                            |node| self.text(node),
+                            format_macro_scopes,
+                        )
+                    }),
                 forwarding_candidate: forwarding,
                 accessor_candidate: accessor,
             });

@@ -436,8 +436,9 @@ pub struct FunctionBodySummary {
     pub locals: Vec<LocalBinding>,
     /// True if the body performs computation (operators, control flow, macros, non-pass calls).
     pub computes: bool,
-    /// Byte range of the directly returned formatting expression in the source file.
-    pub formatted_return: Option<std::ops::Range<usize>>,
+    /// Where the source file writes the string the body returns, if it formats
+    /// one: the expression, and the value of each local that only it uses.
+    pub formatted_return: Vec<std::ops::Range<usize>>,
     pub forwarding_candidate: Option<ForwardingCandidate>,
     pub accessor_candidate: Option<AccessorCandidate>,
 }

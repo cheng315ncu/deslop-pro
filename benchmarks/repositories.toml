@@ -1,0 +1,73 @@
+# The repositories the scorecard measures, each at one revision. A finding on a
+# `holdout` repository must not be used to change a rule: it checks a change
+# that other repositories suggested.
+
+[[repository]]
+name = "vite"
+url = "https://github.com/vitejs/vite"
+revision = "073b941dd08ccbc0c4211bd43e5b3f6c2c47de76"
+license = "MIT"
+
+[[repository]]
+name = "playwright"
+url = "https://github.com/microsoft/playwright"
+revision = "fc76d166768430e7303e7580ba1dfdf9b0fb06a0"
+license = "Apache-2.0"
+
+[[repository]]
+name = "hono"
+url = "https://github.com/honojs/hono"
+revision = "602ee7762c7fe2e1152a64ab963fdd38f190c0a7"
+license = "MIT"
+
+[[repository]]
+name = "redux-toolkit"
+url = "https://github.com/reduxjs/redux-toolkit"
+revision = "e688790c508d40c8c4699787034440dec5b9a149"
+license = "MIT"
+holdout = true
+
+[[repository]]
+name = "django"
+url = "https://github.com/django/django"
+revision = "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
+license = "BSD-3-Clause"
+
+[[repository]]
+name = "flask"
+url = "https://github.com/pallets/flask"
+revision = "49943b5a94413a530761350f04e896f76e8d620e"
+license = "BSD-3-Clause"
+
+[[repository]]
+name = "requests"
+url = "https://github.com/psf/requests"
+revision = "76dfda3dbbe33933fa68700320ad889a3b97aa6a"
+license = "Apache-2.0"
+
+[[repository]]
+name = "httpx"
+url = "https://github.com/encode/httpx"
+revision = "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+license = "BSD-3-Clause"
+
+[[repository]]
+name = "celery"
+url = "https://github.com/celery/celery"
+revision = "e24fb61da5c4f12feb76c4480422cbde993db64d"
+license = "BSD-3-Clause"
+
+[[repository]]
+name = "scrapy"
+url = "https://github.com/scrapy/scrapy"
+revision = "5a327c210739f002b1ab422f1d1a4b332df826a3"
+license = "BSD-3-Clause"
+holdout = true
+
+# Python and TypeScript in one repository, with a workspace for each.
+[[repository]]
+name = "streamlit"
+url = "https://github.com/streamlit/streamlit"
+revision = "785ca24c557fd86aa2b6bbe34e6811eeba39f19b"
+license = "Apache-2.0"
+workspaces = ["lib", "frontend"]

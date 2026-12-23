@@ -1,5 +1,6 @@
 //! Multi-package TypeScript/JavaScript workspace discovery.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -34,8 +35,10 @@ struct PackageDir {
 
 /// Discover every package and source file under `root`, filling `layout`.
 pub(super) fn discover(root: &Path, layout: &mut WorkspaceLayout) -> Result<(), Error> {
-    for package in packages(root)? {
-        add_package(root, &package, layout)?;
+    let packages = packages(root)?;
+    let directories: HashSet<PathBuf> = packages.iter().map(|p| p.dir.clone()).collect();
+    for package in &packages {
+        add_package(root, package, &directories, layout)?;
     }
     Ok(())
 }
@@ -97,7 +100,8 @@ fn read_package_json(dir: &Path) -> Result<Option<Value>, Error> {
     }
     let text = fs::read_to_string(&path)
         .map_err(|e| Error::new(format!("cannot read `{}`: {e}", path.display())))?;
-    let value = serde_json::from_str(&text)
+    // Package managers accept a byte order mark; JSON itself has none.
+    let value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|e| Error::new(format!("invalid `{}`: {e}", path.display())))?;
     Ok(Some(value))
 }
@@ -236,6 +240,7 @@ fn expand_patterns(
 fn add_package(
     root: &Path,
     package: &PackageDir,
+    packages: &HashSet<PathBuf>,
     layout: &mut WorkspaceLayout,
 ) -> Result<(), Error> {
     let package_id = layout.tree.child_with_lang(
@@ -248,7 +253,7 @@ fn add_package(
         .package_names
         .entry(package.name.clone())
         .or_insert(package_id);
-    add_files(root, package, package_id, layout)
+    add_files(root, package, packages, package_id, layout)
 }
 
 struct SourceFile {
@@ -260,6 +265,7 @@ struct SourceFile {
 fn add_files(
     root: &Path,
     package: &PackageDir,
+    packages: &HashSet<PathBuf>,
     package_id: NodeId,
     layout: &mut WorkspaceLayout,
 ) -> Result<(), Error> {
@@ -267,8 +273,12 @@ fn add_files(
     walk.standard_filters(true);
     walk.follow_links(false);
     walk.sort_by_file_path(|a, b| a.cmp(b));
-    walk.filter_entry(|entry| {
-        !(entry.file_type().is_some_and(|kind| kind.is_dir()) && is_skipped_directory(entry.path()))
+    // The files of a package inside this one are its own.
+    let (own, packages) = (package.dir.clone(), packages.clone());
+    walk.filter_entry(move |entry| {
+        let path = entry.path();
+        !(entry.file_type().is_some_and(|kind| kind.is_dir())
+            && (is_skipped_directory(path) || (path != own && packages.contains(path))))
     });
     let mut sources = Vec::new();
     for entry in walk.build() {
@@ -616,6 +626,36 @@ mod tests {
                 "a.ts", "b.tsx", "c.mts", "d.cts", "e.js", "f.jsx", "g.mjs", "h.cjs"
             ]
         );
+    }
+
+    #[test]
+    fn a_file_is_in_the_innermost_package_only() {
+        let temp = TempWorkspace::new("nested");
+        let root = temp.path();
+        write(
+            root,
+            "package.json",
+            r#"{"workspaces":["app","app/plugin"]}"#,
+        );
+        write(root, "app/package.json", r#"{"name":"app"}"#);
+        write(root, "app/main.ts", "export const a = 1;");
+        write(root, "app/plugin/package.json", r#"{"name":"plugin"}"#);
+        write(root, "app/plugin/main.ts", "export const b = 2;");
+        let layout = discover(root);
+        assert_eq!(paths(&layout), ["app/main.ts", "app/plugin/main.ts"]);
+        assert_eq!(
+            layout.tree.display(layout.files[1].module_id),
+            "plugin/main"
+        );
+    }
+
+    #[test]
+    fn a_manifest_may_start_with_a_byte_order_mark() {
+        let temp = TempWorkspace::new("bom");
+        let root = temp.path();
+        write(root, "package.json", "\u{feff}{\"name\":\"app\"}");
+        write(root, "src/index.ts", "export const a = 1;");
+        assert_eq!(paths(&discover(root)), ["src/index.ts"]);
     }
 
     #[test]
