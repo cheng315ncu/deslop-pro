@@ -7,15 +7,19 @@ mod format;
 mod graph;
 mod lint;
 mod model;
+mod selection;
 mod treesitter;
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use allow::AllowList;
 use configuration::Configuration;
+use format::Report;
+use lint::Lint;
 use model::Language;
+use selection::Selection;
 
 pub const TOOL: &str = env!("CARGO_BIN_NAME");
 
@@ -45,6 +49,8 @@ struct Options {
     scope: Option<String>,
     allow: Option<PathBuf>,
     update_allow: Option<PathBuf>,
+    /// The rules to run; every one, if empty.
+    rules: Vec<Lint>,
     format: OutputFormat,
     /// The languages to read; every one the workspace has, if empty.
     languages: Vec<Language>,
@@ -52,21 +58,24 @@ struct Options {
 }
 
 fn usage() -> String {
+    let lints = lint_names();
     format!(
         "\
-usage: {TOOL} [crate_or_mod] [--allow <path>] [--update-allow <path>]
+usage: {TOOL} [crate_or_mod] [--rule <rule>]
+       [--allow <path>] [--update-allow <path>]
        [--lang <rust|typescript|go|python>] [--target <triple>]
        [-F, --features <features>] [--all-features] [--no-default-features]
        [--json | --sarif]
 
-Runs the lints (module-cycle, tangle, field-leak, shallow-module,
-wide-directory, long-file, time-in-test, pass-through-chain, boolean-trap, feature-envy, hollow-test, junk-drawer, parrot-comment, silent-fallback, speculative-abstraction, structural-clone, swallowed-error, thin-wrapper, tramp-data) on the Rust,
-TypeScript/JavaScript, Go and Python workspace.
+Runs the lints on the Rust, TypeScript/JavaScript, Go and Python workspace:
+{lints}
 
 options:
   <crate_or_mod>               check only one crate, package, or module
+  --rule <rule>                run only this lint; may be given more than once
   --allow <path>               suppress listed existing debt; new errors still fail
-  --update-allow <path>        write current diagnostics to <path>
+  --update-allow <path>        write current diagnostics to <path>; entries outside
+                               the chosen crate, rules and languages stay
   --lang <lang>                read only this language: `rust`, `typescript`
                                (`ts`, `js`, `javascript`), `go`, or `python`
                                (`py`); may be given more than once; the default
@@ -89,12 +98,25 @@ Code behind a `cfg` that it leaves off, such as a `#[cfg(windows)]` module on
 Linux, is not checked: run once for each configuration that matters.
 
 A flag's value is the next word, or follows `=`: `--target=<triple>`.
+
+Exits with 0 if nothing is reported, 1 if something is, and 2 if the run failed.
 "
     )
 }
 
+/// The lints' names, as lines of the usage.
+fn lint_names() -> String {
+    let names = Lint::ALL.map(Lint::name);
+    let lines: Vec<String> = names
+        .chunks(5)
+        .map(|names| format!("  {}", names.join(", ")))
+        .collect();
+    lines.join(",\n")
+}
+
 /// The flags, and whether each takes a value. `-F` is `--features`.
-const FLAGS: [(&str, bool); 9] = [
+const FLAGS: [(&str, bool); 10] = [
+    ("--rule", true),
     ("--allow", true),
     ("--update-allow", true),
     ("--lang", true),
@@ -108,13 +130,14 @@ const FLAGS: [(&str, bool); 9] = [
 
 /// Reads the command line as cargo reads its own: a flag's value is the next
 /// word, or follows `=` in the flag's own (`--target=<triple>`, `-F=a,b`) or
-/// `-F` (`-Fa,b`); only `--target`, `--features` and `--lang` may be given
-/// more than once.
+/// `-F` (`-Fa,b`); only `--target`, `--features`, `--lang` and `--rule` may be
+/// given more than once.
 fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
     let mut options = Options {
         scope: None,
         allow: None,
         update_allow: None,
+        rules: Vec::new(),
         format: OutputFormat::Text,
         languages: Vec::new(),
         configuration: Configuration::default(),
@@ -132,7 +155,8 @@ fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
         let Some(&(flag, takes_value)) = FLAGS.iter().find(|(name, _)| *name == flag) else {
             return Err(format!("unexpected argument '{word}'"));
         };
-        if given.contains(&flag) && !matches!(flag, "--target" | "--features" | "--lang") {
+        if given.contains(&flag) && !matches!(flag, "--target" | "--features" | "--lang" | "--rule")
+        {
             return Err(format!("'{flag}' cannot be given more than once"));
         }
         given.push(flag);
@@ -157,6 +181,19 @@ fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
                     return Err("'--update-allow' needs a path".to_owned());
                 }
                 options.update_allow = Some(PathBuf::from(value));
+            }
+            "--rule" => {
+                if value.is_empty() {
+                    return Err("'--rule' needs a rule".to_owned());
+                }
+                for name in value.split(',').filter(|name| !name.is_empty()) {
+                    let rule = Lint::parse(name).ok_or_else(|| {
+                        format!("'{name}' is not a rule: use one of\n{}", lint_names())
+                    })?;
+                    if !options.rules.contains(&rule) {
+                        options.rules.push(rule);
+                    }
+                }
             }
             "--lang" => {
                 if value.is_empty() {
@@ -259,45 +296,71 @@ fn main() -> ExitCode {
 fn run(options: Options) -> Result<bool, Error> {
     let directory = std::env::current_dir()
         .map_err(|e| Error::new(format!("cannot read current directory: {e}")))?;
-    let model = treesitter::build(&directory, &options.configuration, &options.languages)?;
-    let scope = match &options.scope {
-        Some(query) => Some(
-            lint::resolve_node(&model, query)
-                .ok_or_else(|| Error::new(format!("{query}: no such crate or module")))?,
-        ),
-        None => None,
-    };
-    let all = lint::check(&model, scope);
+    let root = treesitter::workspace_root(&directory);
+    let model = treesitter::build(&root, &options.configuration, &options.languages)?;
+    let scope = options.scope.as_deref();
+    let selection = Selection::new(&model, scope, &options.rules, &options.languages)?;
 
-    if let Some(path) = options.update_allow {
-        let allow = AllowList::from_diagnostics(&all);
-        allow.write(&path)?;
-        eprintln!("{TOOL}: wrote {} entries to {}", all.len(), path.display());
+    if let Some(path) = &options.update_allow {
+        update_allow(path, &selection)?;
         return Ok(true);
     }
-
-    let (reported, fixed_allowed, allow_shown) = match &options.allow {
-        Some(path) => {
-            let allow = AllowList::read(path)?;
-            let fixed = allow.fixed_count(&all);
-            let active: Vec<_> = all.into_iter().filter(|d| !allow.is_allowed(d)).collect();
-            (active, fixed, Some(path.display().to_string()))
-        }
-        None => (all, 0, None),
-    };
-
+    let allow_path = options
+        .allow
+        .as_ref()
+        .map(|path| path.display().to_string());
+    let report = checked(root, &options, &selection, allow_path)?;
     match options.format {
-        OutputFormat::Text => print!(
-            "{}",
-            format::render(&reported, fixed_allowed, allow_shown.as_deref())
-        ),
-        OutputFormat::Json => print!(
-            "{}",
-            format::render_json(&reported, fixed_allowed, allow_shown.as_deref())
-        ),
-        OutputFormat::Sarif => print!("{}", format::render_sarif(&reported)),
+        OutputFormat::Text => print!("{}", format::render(&report)),
+        OutputFormat::Json => print!("{}", format::render_json(&report)),
+        OutputFormat::Sarif => print!("{}", format::render_sarif(&report)?),
     }
-    Ok(reported.is_empty())
+    Ok(report.reported.is_empty())
+}
+
+fn checked(
+    root: PathBuf,
+    options: &Options,
+    selection: &Selection,
+    allow_path: Option<String>,
+) -> Result<Report, Error> {
+    let mut reported = selection.check();
+    let mut fixed_allowed = 0;
+    if let Some(path) = &options.allow {
+        let allow = AllowList::read(path)?;
+        fixed_allowed = allow.fixed_count(&reported, selection);
+        reported.retain(|diagnostic| !allow.allows(diagnostic));
+        for diagnostic in &mut reported {
+            allow.report_unlisted(diagnostic);
+        }
+    }
+    Ok(Report {
+        root,
+        reported,
+        fixed_allowed,
+        allow_path,
+    })
+}
+
+fn update_allow(path: &Path, selection: &Selection) -> Result<(), Error> {
+    let mut allow = AllowList::read_if_present(path)?;
+    let update = allow.update(&selection.check(), selection);
+    allow.write(path)?;
+    let kept = update.written - update.selected;
+    let others = if kept == 0 {
+        String::new()
+    } else {
+        format!(", and left {kept} outside this run's selection")
+    };
+    eprintln!(
+        "{TOOL}: wrote {} entries to {}{others}",
+        update.selected,
+        path.display()
+    );
+    for reason in update.dropped_reasons {
+        eprintln!("{TOOL}: fixed, and dropped with its reason: {reason}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -401,6 +464,13 @@ mod tests {
     }
 
     #[test]
+    fn rules_are_named_as_reports_name_them() {
+        assert!(parsed(&[]).unwrap().rules.is_empty());
+        let rules = parsed(&["--rule", "tangle,module-cycle", "--rule=tangle"]);
+        assert_eq!(rules.unwrap().rules, [Lint::Tangle, Lint::ModuleCycle]);
+    }
+
+    #[test]
     fn json_and_sarif_flags_are_parsed() {
         let options = parsed(&["--json", "my-crate"]).unwrap();
         assert_eq!(options.format, OutputFormat::Json);
@@ -459,6 +529,9 @@ mod tests {
             &["--lang="],
             &["--lang", "cobol"],
             &["--lang", "auto"],
+            &["--rule"],
+            &["--rule="],
+            &["--rule", "god-class"],
         ] {
             assert!(parsed(words).is_err(), "{words:?}");
         }

@@ -70,11 +70,14 @@ fn diagnostic(model: &Model, graph: &Graph, members: &[ThingId], written: Writte
         .ties
         .iter()
         .map(|(&(user, used), tie)| {
-            let names = (full_name(model, graph, user), full_name(model, graph, used));
-            (names, tie)
+            let [user, used] = [user, used].map(|end| {
+                let name = full_name(model, graph, end);
+                [name.clone(), name]
+            });
+            tie.edge(model, user, used)
         })
         .collect();
-    let (location, ties, picture) = circle_report(model, "knows", "thing", members.len(), ties);
+    let (location, ties, picture) = circle_report(Lint::Tangle, ties);
     let mut notes = vec![format!("members: {}", listed(&names))];
     if written.modules.len() > 1 {
         let mut modules: Vec<String> = written
@@ -173,7 +176,7 @@ mod tests {
         sample.refer(b_run, a_x);
         let graph = Graph::new(&sample.model);
         let diagnostics = check(&sample.model, &graph, None);
-        let Picture::Circle { steps, rest } = &diagnostics[0].picture else {
+        let Picture::Circle { steps, rest, .. } = &diagnostics[0].picture else {
             panic!("a tangle draws a circle");
         };
         let drawn: Vec<(&str, &str)> = steps

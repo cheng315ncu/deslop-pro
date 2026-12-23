@@ -6,71 +6,86 @@ mod sarif;
 
 use std::fmt::Write;
 use std::io::IsTerminal;
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::TOOL;
-use crate::lint::Diagnostic;
+use crate::lint::{Diagnostic, Edge};
+use crate::{Error, TOOL};
 
-pub fn render(
-    diagnostics: &[Diagnostic],
-    fixed_allowed: usize,
-    allow_path: Option<&str>,
-) -> String {
+/// The version of the JSON output. A field can be added under the same
+/// version; one that goes or changes its meaning makes a new version.
+const SCHEMA_VERSION: u32 = 1;
+
+/// What a run found, to be written out.
+pub struct Report {
+    /// Where the files are that locations are relative to.
+    pub root: PathBuf,
+    /// The findings that fail the check.
+    pub reported: Vec<Diagnostic>,
+    /// How many allowed entries nothing needs any more.
+    pub fixed_allowed: usize,
+    pub allow_path: Option<String>,
+}
+
+pub fn render(report: &Report) -> String {
     let paint = Paint(stdout_has_color());
     let mut out = String::new();
-    for diag in diagnostics {
-        let _ = writeln!(
-            out,
-            "{}{}",
-            paint.error(&format!("error[{}]", diag.lint.name())),
-            paint.bold(&format!(": {}", diag.message))
-        );
-        if let Some(loc) = &diag.location {
-            // rustc shape (`file:line:column`) so IDE terminals link-navigate.
-            let _ = writeln!(out, "  {} {}:{}:1", paint.gutter("-->"), loc.file, loc.line);
-        }
-        for note in &diag.notes {
-            let _ = writeln!(
-                out,
-                "  {} {} {note}",
-                paint.gutter("="),
-                paint.bold("note:")
-            );
-        }
-        for line in picture::draw(&diag.picture, &paint) {
-            let _ = writeln!(out, "{line}");
-        }
-        out.push('\n');
+    for diagnostic in &report.reported {
+        write_diagnostic(&mut out, diagnostic, &paint);
     }
 
-    if fixed_allowed > 0
-        && let Some(path) = allow_path
+    if report.fixed_allowed > 0
+        && let Some(path) = &report.allow_path
     {
-        let noun = if fixed_allowed == 1 {
-            "entry"
-        } else {
-            "entries"
-        };
+        let fixed = report.fixed_allowed;
+        let noun = if fixed == 1 { "entry" } else { "entries" };
         let _ = writeln!(
             out,
-            "{} {fixed_allowed} allowed {noun} in {path} are now fixed (run `{TOOL} --update-allow {path}` to tighten it)",
+            "{} {fixed} allowed {noun} in {path} are now fixed (run `{TOOL} --update-allow {path}` \
+             with this run's other arguments to tighten it)",
             paint.bold("note:")
         );
     }
-
-    if diagnostics.is_empty() {
+    if report.reported.is_empty() {
         let _ = writeln!(out, "{TOOL}: {}", paint.ok("ok"));
     } else {
-        let noun = if diagnostics.len() == 1 {
-            "error"
-        } else {
-            "errors"
-        };
-        let count = format!("{} {noun}", diagnostics.len());
+        let count = report.reported.len();
+        let noun = if count == 1 { "error" } else { "errors" };
+        let count = format!("{count} {noun}");
         let _ = writeln!(out, "{TOOL}: {}, well done!", paint.error(&count));
     }
     out
+}
+
+fn write_diagnostic(out: &mut String, diagnostic: &Diagnostic, paint: &Paint) {
+    let _ = writeln!(
+        out,
+        "{}{}",
+        paint.error(&format!("error[{}]", diagnostic.lint.name())),
+        paint.bold(&format!(": {}", diagnostic.message))
+    );
+    if let Some(place) = place(diagnostic) {
+        let _ = writeln!(out, "  {} {place}", paint.gutter("-->"));
+    }
+    for note in &diagnostic.notes {
+        let _ = writeln!(
+            out,
+            "  {} {} {note}",
+            paint.gutter("="),
+            paint.bold("note:")
+        );
+    }
+    for line in picture::draw(&diagnostic.picture, paint) {
+        let _ = writeln!(out, "{line}");
+    }
+    out.push('\n');
+}
+
+/// rustc's shape (`file:line:column`), so terminals and editors link it.
+fn place(diagnostic: &Diagnostic) -> Option<String> {
+    let location = diagnostic.location.as_ref()?;
+    Some(format!("{}:{}:1", location.file, location.line))
 }
 
 /// Like cargo: `CARGO_TERM_COLOR=always|never` decides, then `NO_COLOR`, then
@@ -86,19 +101,18 @@ fn stdout_has_color() -> bool {
     }
 }
 
-pub fn render_json(
-    diagnostics: &[Diagnostic],
-    fixed_allowed: usize,
-    allow_path: Option<&str>,
-) -> String {
-    let diagnostics: Vec<Value> = diagnostics.iter().map(diagnostic_json).collect();
+pub fn render_json(report: &Report) -> String {
+    let all = |diagnostics: &[Diagnostic]| -> Vec<Value> {
+        diagnostics.iter().map(diagnostic_json).collect()
+    };
     let mut out = json!({
-        "ok": diagnostics.is_empty(),
-        "count": diagnostics.len(),
-        "fixed_allowed": fixed_allowed,
-        "diagnostics": diagnostics,
+        "schema_version": SCHEMA_VERSION,
+        "ok": report.reported.is_empty(),
+        "count": report.reported.len(),
+        "fixed_allowed": report.fixed_allowed,
+        "diagnostics": all(&report.reported),
     });
-    if let Some(path) = allow_path {
+    if let Some(path) = &report.allow_path {
         out["allow_path"] = json!(path);
     }
     serde_json::to_string_pretty(&out).expect("diagnostics serialize to JSON") + "\n"
@@ -118,11 +132,29 @@ fn diagnostic_json(diagnostic: &Diagnostic) -> Value {
         out["file"] = Value::Null;
         out["line"] = Value::Null;
     }
+    if !diagnostic.edges().is_empty() {
+        let edges: Vec<Value> = diagnostic.edges().iter().map(edge_json).collect();
+        out["edges"] = json!(edges);
+    }
     out
 }
 
-pub fn render_sarif(diagnostics: &[Diagnostic]) -> String {
-    sarif::render(diagnostics)
+fn edge_json(edge: &Edge) -> Value {
+    let mut out = json!({
+        "from": edge.user,
+        "to": edge.used,
+        "file": edge.site.file,
+        "line": edge.site.line,
+        "items": edge.items,
+    });
+    if let Some(new) = edge.new {
+        out["new"] = json!(new);
+    }
+    out
+}
+
+pub fn render_sarif(report: &Report) -> Result<String, Error> {
+    sarif::render(&report.root, &report.reported)
 }
 
 /// rustc's colors: bold red errors, bold blue gutter, bold green success.

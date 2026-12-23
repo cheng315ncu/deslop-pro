@@ -10,10 +10,12 @@ use super::{Diagnostic, Lint, Tie, circle_report, counted, in_scope, listed};
 use crate::graph::circles;
 use crate::model::{ItemKind, Model, NodeId};
 
-pub fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
+/// By parent, the ties between its children, each by its user and used.
+type Ties = BTreeMap<NodeId, BTreeMap<(NodeId, NodeId), Tie>>;
+
+fn ties(model: &Model) -> Ties {
     let tree = &model.tree;
-    // By parent, the ties between its children.
-    let mut ties: BTreeMap<NodeId, BTreeMap<(NodeId, NodeId), Tie>> = BTreeMap::new();
+    let mut ties = Ties::new();
     for reference in model.references.iter().filter(|r| !r.test) {
         let item = &model.items[reference.item.index()];
         let test = tree.is_test(item.owner)
@@ -29,8 +31,13 @@ pub fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
                 .add(model, reference.item, reference, user);
         }
     }
+    ties
+}
+
+pub fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
+    let tree = &model.tree;
     let mut diagnostics = Vec::new();
-    for (parent, ties) in ties {
+    for (parent, ties) in ties(model) {
         let mut children: Vec<NodeId> = ties.keys().flat_map(|&(a, b)| [a, b]).collect();
         children.sort();
         children.dedup();
@@ -64,9 +71,13 @@ fn diagnostic(
     let inside = ties
         .iter()
         .filter(|((user, used), _)| members.contains(user) && members.contains(used))
-        .map(|(&(user, used), tie)| ((name(user), name(used)), tie))
+        .map(|(&(user, used), tie)| {
+            let ends = [user, used].map(|end| [tree.display(end), name(end)]);
+            let [user, used] = ends;
+            tie.edge(model, user, used)
+        })
         .collect();
-    let (location, ties, picture) = circle_report(model, "uses", "module", members.len(), inside);
+    let (location, ties, picture) = circle_report(Lint::ModuleCycle, inside);
     let mut notes = vec![format!("members: {}", listed(&names))];
     notes.extend(ties);
     Diagnostic {
@@ -86,7 +97,7 @@ fn diagnostic(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lint::{Location, Picture, Step};
+    use crate::lint::{Edge, Location, Picture, Step};
     use crate::model::tests::Sample;
 
     fn keys(sample: &Sample) -> Vec<String> {
@@ -126,23 +137,54 @@ mod tests {
             file: file.into(),
             line,
         };
+        let Picture::Circle { steps, rest, edges } = &diagnostics[0].picture else {
+            panic!("a circle is drawn");
+        };
         assert_eq!(
-            diagnostics[0].picture,
-            Picture::Circle {
-                steps: vec![
-                    Step {
-                        member: "kinds".into(),
-                        site: at("src/kinds.rs", 2),
-                        uses: "fits uses LIMIT".into(),
-                    },
-                    Step {
-                        member: "socket".into(),
-                        site: at("src/socket.rs", 1),
-                        uses: "open uses Stream".into(),
-                    },
-                ],
-                rest: None,
-            }
+            *steps,
+            [
+                Step {
+                    member: "kinds".into(),
+                    site: at("src/kinds.rs", 2),
+                    uses: "fits uses LIMIT".into(),
+                },
+                Step {
+                    member: "socket".into(),
+                    site: at("src/socket.rs", 1),
+                    uses: "open uses Stream".into(),
+                },
+            ]
+        );
+        assert_eq!(*rest, None);
+        let edges: Vec<String> = edges.iter().map(Edge::key).collect();
+        assert_eq!(edges, ["p::kinds -> p::socket", "p::socket -> p::kinds"]);
+    }
+
+    #[test]
+    fn a_circle_can_be_reported_by_one_edge() {
+        let mut sample = Sample::new();
+        let (socket, kinds) = (sample.module("socket"), sample.module("kinds"));
+        let open = sample.item(socket, "open", ItemKind::Function);
+        let stream = sample.item(kinds, "Stream", ItemKind::Type);
+        sample.refer(open, stream);
+        sample.refer(stream, open);
+        let mut cycle = check(&sample.model, None).remove(0);
+        // Twice, as when an exception covers one of two new edges.
+        for _ in 0..2 {
+            cycle.report_edges("this change adds", |edge| edge.used == "p::kinds");
+        }
+        assert_eq!(cycle.location.unwrap().file, "src/socket.rs");
+        assert_eq!(
+            cycle.notes,
+            [
+                "members: kinds, socket",
+                "this change adds 1 of the 2 edges: `socket` → `kinds`",
+                "src/socket.rs:1:1: `socket` uses `kinds` by 1 item: Stream",
+                "src/kinds.rs:2:1: `kinds` uses `socket` by 1 item: open",
+                "if `socket` only needs a value from `kinds`, pass that value in; if the \
+                 dependency is intentional, allow `module-cycle p::socket -> p::kinds` and \
+                 write the reason above it",
+            ]
         );
     }
 

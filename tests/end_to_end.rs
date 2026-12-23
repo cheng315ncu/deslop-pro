@@ -101,25 +101,32 @@ fn run_without_path(workspace: &Path, arguments: &[&str]) -> Run {
     }
 }
 
-/// `lint key` for every diagnostic in `workspace`, as the allow file lists them.
+/// `lint key` for every diagnostic in `workspace`, sorted.
 fn keys(workspace: &Path) -> Vec<String> {
     configured_keys(workspace, &[])
 }
 
 /// The keys of the configuration that `flags` choose.
 fn configured_keys(workspace: &Path, flags: &[&str]) -> Vec<String> {
-    let allow = workspace.with_extension("keys");
-    let mut arguments = vec!["--update-allow", allow.to_str().unwrap()];
+    let mut arguments = vec!["--json"];
     arguments.extend(flags);
-    let update = run(workspace, &arguments);
-    assert_eq!(update.code, Some(0));
-    let mut keys: Vec<String> = std::fs::read_to_string(&allow)
+    let result = run(workspace, &arguments);
+    assert!(matches!(result.code, Some(0 | 1)));
+    let value: serde_json::Value = serde_json::from_str(&result.stdout).unwrap();
+    let mut keys: Vec<String> = value["diagnostics"]
+        .as_array()
         .unwrap()
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(str::to_owned)
+        .iter()
+        .map(|d| {
+            format!(
+                "{} {}",
+                d["lint"].as_str().unwrap(),
+                d["key"].as_str().unwrap()
+            )
+        })
         .collect();
     keys.sort();
+    keys.dedup();
     keys
 }
 
@@ -1274,3 +1281,4 @@ fn clock_and_boolean_trap_coexist_in_cli_and_sarif() {
 }
 
 include!("end_to_end/candidate_rules.rs");
+include!("end_to_end/comparison.rs");
