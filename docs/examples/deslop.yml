@@ -1,0 +1,84 @@
+# Reports the design problems a pull request adds. Copy it to
+# `.github/workflows/deslop.yml`.
+name: deslop
+
+on: pull_request
+
+permissions:
+  contents: read
+
+env:
+  DESLOP_VERSION: 0.2.0
+  # The one rule to start with. See docs/rules in deslop-pro.
+  DESLOP_RULE: module-cycle
+  # Report only. Change it to "true" to fail pull requests that add a finding.
+  DESLOP_BLOCK: "false"
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The comparison needs the commit where the branch started.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # In a workspace of several TypeScript packages, install them here.
+
+      - name: Install deslop
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/cheng315ncu/deslop-pro/v$DESLOP_VERSION/install.sh" | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # 0 is clean and 1 is findings. Anything else means the scan did not
+      # work, which fails the job in report-only mode too.
+      - name: Compare with the base branch
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          mkdir report
+          scan() {
+            status=0
+            deslop --base "$BASE" --rule "$DESLOP_RULE" "$@" || status=$?
+            [ "$status" -le 1 ] || exit "$status"
+          }
+          scan --sarif > report/deslop.sarif
+          scan --json > report/deslop.json
+          scan > report/deslop.txt
+          cat report/deslop.txt
+          { echo '```text'; cat report/deslop.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" = 1 ] && [ "$DESLOP_BLOCK" = true ]; then exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deslop
+          path: report
+
+  # Shows the findings in the diff. A fork's token cannot write, so its reports
+  # stay in the summary and the artifact. Private repositories need GitHub Code
+  # Security for this job; without it, delete the job.
+  annotate:
+    needs: scan
+    if: >-
+      always() && needs.scan.result != 'cancelled' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: deslop
+          path: report
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: report/deslop.sarif
+          category: deslop
