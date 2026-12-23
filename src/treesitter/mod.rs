@@ -27,29 +27,19 @@ use crate::treesitter::lang::rust::RustFrontend;
 use crate::treesitter::lang::typescript::TypeScriptFrontend;
 use crate::treesitter::lang::{LanguageFrontend, WorkspaceLayout};
 
-/// Build the model of the workspace whose root is above `start`, out of the
-/// languages in `languages`: every language it has, if that is empty.
+/// Build the model of the workspace at `root`, out of the languages in
+/// `languages`: every language it has, if that is empty.
 ///
 /// The frontends read the manifests and sources themselves: nothing here
 /// runs a subprocess, so analysis works without any toolchain on `PATH`.
 pub fn build(
-    start: &Path,
+    root: &Path,
     configuration: &Configuration,
     languages: &[Language],
 ) -> Result<Model, Error> {
-    let root = workspace_root(start);
-    let rust = RustFrontend;
-    let typescript = TypeScriptFrontend::new();
-    let go = GoFrontend;
-    let python = PythonFrontend;
-    let all: [&dyn LanguageFrontend; 4] = [&rust, &typescript, &go, &python];
-    let frontends: Vec<&dyn LanguageFrontend> = all
-        .into_iter()
-        .filter(|frontend| {
-            (languages.is_empty() || languages.contains(&frontend.language()))
-                && frontend.detect(&root)
-        })
-        .collect();
+    let frontends = frontends(root, languages);
+    let frontends: Vec<&dyn LanguageFrontend> =
+        frontends.iter().map(|frontend| &**frontend).collect();
     if frontends.is_empty() {
         let asked = if languages.is_empty() {
             "Rust, TypeScript, Go or Python".to_owned()
@@ -65,9 +55,9 @@ pub fn build(
             root.display()
         )));
     }
-    let mut layout = WorkspaceLayout::new(root.clone());
+    let mut layout = WorkspaceLayout::new(root.to_path_buf());
     for frontend in &frontends {
-        frontend.discover(&root, configuration, &mut layout)?;
+        frontend.discover(root, configuration, &mut layout)?;
     }
     // Stage 2: every file is parsed on its own, so the files run in parallel.
     let summaries = layout
@@ -91,6 +81,21 @@ pub fn build(
     Ok(resolve::build_model(layout, summaries, &frontends))
 }
 
+fn frontends(root: &Path, languages: &[Language]) -> Vec<Box<dyn LanguageFrontend>> {
+    let all: [Box<dyn LanguageFrontend>; 4] = [
+        Box::new(RustFrontend),
+        Box::new(TypeScriptFrontend::new()),
+        Box::new(GoFrontend),
+        Box::new(PythonFrontend),
+    ];
+    all.into_iter()
+        .filter(|frontend| {
+            (languages.is_empty() || languages.contains(&frontend.language()))
+                && frontend.detect(root)
+        })
+        .collect()
+}
+
 /// The frontend that reads `language`, which every discovered file is in.
 fn frontend_of<'a>(
     frontends: &[&'a dyn LanguageFrontend],
@@ -106,7 +111,7 @@ fn frontend_of<'a>(
 /// promoted to its enclosing workspace root of the same ecosystem (`[workspace]`
 /// in `Cargo.toml`, `pnpm-workspace.yaml` / `"workspaces"` in `package.json`,
 /// `go.work`, or `[tool.uv.workspace]` in `pyproject.toml`).
-fn workspace_root(start: &Path) -> PathBuf {
+pub fn workspace_root(start: &Path) -> PathBuf {
     for directory in start.ancestors() {
         if directory.join("Cargo.toml").is_file() {
             return directory

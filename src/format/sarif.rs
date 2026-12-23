@@ -1,44 +1,27 @@
 //! SARIF v2.1.0 diagnostic formatting for CI and static analysis aggregators
 //! (GitHub Code Scanning, SonarQube, reviewdog, etc.).
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::TOOL;
-use crate::lint::{Diagnostic, Lint, Location, Picture};
+use crate::lint::{Diagnostic, Edge, Lint, Location, Picture, key};
+use crate::{Error, TOOL};
 
 const SCHEMA: &str = "https://json.schemastore.org/sarif-2.1.0.json";
 const VERSION: &str = "2.1.0";
 
-const ALL_LINTS: [Lint; 19] = [
-    Lint::ModuleCycle,
-    Lint::Tangle,
-    Lint::FieldLeak,
-    Lint::ShallowModule,
-    Lint::WideDirectory,
-    Lint::LongFile,
-    Lint::TimeInTest,
-    Lint::PassThroughChain,
-    Lint::BooleanTrap,
-    Lint::FeatureEnvy,
-    Lint::HollowTest,
-    Lint::JunkDrawer,
-    Lint::ParrotComment,
-    Lint::SilentFallback,
-    Lint::SpeculativeAbstraction,
-    Lint::StructuralClone,
-    Lint::SwallowedError,
-    Lint::ThinWrapper,
-    Lint::TrampData,
-];
-
-pub fn render(diagnostics: &[Diagnostic]) -> String {
-    let rules: Vec<Value> = ALL_LINTS
+/// `root` is where the files are that the locations are relative to.
+pub fn render(root: &Path, diagnostics: &[Diagnostic]) -> Result<String, Error> {
+    let rules: Vec<Value> = Lint::ALL.into_iter().map(rule_descriptor).collect();
+    let results: Vec<Value> = diagnostics
         .iter()
-        .map(|&lint| rule_descriptor(lint))
+        .zip(fingerprints(root, diagnostics)?)
+        .map(|(diagnostic, fingerprint)| result_json(diagnostic, &fingerprint))
         .collect();
-    let results: Vec<Value> = diagnostics.iter().map(result_json).collect();
 
     let out = json!({
         "$schema": SCHEMA,
@@ -58,7 +41,7 @@ pub fn render(diagnostics: &[Diagnostic]) -> String {
         ]
     });
 
-    serde_json::to_string_pretty(&out).expect("diagnostics serialize to SARIF") + "\n"
+    Ok(serde_json::to_string_pretty(&out).expect("diagnostics serialize to SARIF") + "\n")
 }
 
 fn rule_descriptor(lint: Lint) -> Value {
@@ -74,10 +57,10 @@ fn rule_descriptor(lint: Lint) -> Value {
 }
 
 fn rule_index(lint: Lint) -> usize {
-    ALL_LINTS
+    Lint::ALL
         .iter()
         .position(|&candidate| candidate == lint)
-        .expect("every lint is listed in ALL_LINTS")
+        .expect("every lint is listed in Lint::ALL")
 }
 
 fn short_description(lint: Lint) -> &'static str {
@@ -110,7 +93,56 @@ fn short_description(lint: Lint) -> &'static str {
     }
 }
 
-fn result_json(diagnostic: &Diagnostic) -> Value {
+/// What GitHub tells findings of two uploads apart by, for each diagnostic. The
+/// upload action hashes the text around the line unless a file brings its own,
+/// and then an edit nearby makes an old finding new. A key does not change with
+/// the text; where it only numbers the findings of a function, the finding's own
+/// line takes the number's place.
+fn fingerprints(root: &Path, diagnostics: &[Diagnostic]) -> Result<Vec<String>, Error> {
+    let mut seen: HashMap<u64, usize> = HashMap::new();
+    let mut texts: HashMap<&str, String> = HashMap::new();
+    let mut all = Vec::new();
+    for diagnostic in diagnostics {
+        let new: Vec<String> = diagnostic
+            .edges()
+            .iter()
+            .filter(|edge| edge.new == Some(true))
+            .map(Edge::key)
+            .collect();
+        let identity = match &diagnostic.location {
+            Some(location) if diagnostic.lint.numbers_sites() => {
+                let text = match texts.entry(&location.file) {
+                    Entry::Occupied(read) => read.into_mut(),
+                    Entry::Vacant(unread) => {
+                        let path = root.join(&location.file);
+                        let bytes = std::fs::read(&path)
+                            .map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
+                        unread.insert(String::from_utf8_lossy(&bytes).into_owned())
+                    }
+                };
+                let line = text.lines().nth(location.line.saturating_sub(1) as usize);
+                let name = key::unnumbered(diagnostic.lint, &diagnostic.key);
+                format!("{name}\n{}", line.unwrap_or("").trim())
+            }
+            _ if !new.is_empty() => new.join("\n"),
+            _ => diagnostic.key.clone(),
+        };
+        let hash = fnv1a(&format!("{}\n{identity}", diagnostic.lint.name()));
+        let count = seen.entry(hash).or_default();
+        *count += 1;
+        all.push(format!("{hash:016x}:{count}"));
+    }
+    Ok(all)
+}
+
+/// FNV-1a: the same in every release, unlike the standard library's hashes.
+fn fnv1a(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+fn result_json(diagnostic: &Diagnostic, fingerprint: &str) -> Value {
     let mut message = diagnostic.message.clone();
     for note in &diagnostic.notes {
         message.push('\n');
@@ -127,6 +159,7 @@ fn result_json(diagnostic: &Diagnostic) -> Value {
         "partialFingerprints": {
             // Keep the fingerprint property stable for existing SARIF consumers.
             "deslop-please/v1": diagnostic.key,
+            "primaryLocationLineHash": fingerprint,
         },
     });
 
@@ -211,7 +244,7 @@ mod tests {
             "thin-wrapper",
             "tramp-data",
         ];
-        let diagnostics: Vec<_> = ALL_LINTS
+        let diagnostics: Vec<_> = Lint::ALL
             .iter()
             .map(|&lint| Diagnostic {
                 lint,
@@ -222,7 +255,8 @@ mod tests {
                 picture: Picture::None,
             })
             .collect();
-        let value: Value = serde_json::from_str(&render(&diagnostics)).unwrap();
+        let value: Value =
+            serde_json::from_str(&render(Path::new(""), &diagnostics).unwrap()).unwrap();
         let rules = value["runs"][0]["tool"]["driver"]["rules"]
             .as_array()
             .unwrap();
@@ -233,7 +267,7 @@ mod tests {
             assert_eq!(rules[index]["id"], *name);
             assert_eq!(results[index]["ruleId"], *name);
             assert_eq!(results[index]["ruleIndex"], index);
-            assert_eq!(Lint::parse(name), Some(ALL_LINTS[index]));
+            assert_eq!(Lint::parse(name), Some(Lint::ALL[index]));
         }
     }
 
@@ -259,7 +293,7 @@ mod tests {
 
     #[test]
     fn empty_diagnostics_emit_valid_sarif_envelope_with_all_rules() {
-        let rendered = render(&[]);
+        let rendered = render(Path::new(""), &[]).unwrap();
         let value: Value = serde_json::from_str(&rendered).unwrap();
         assert_eq!(value["$schema"], SCHEMA);
         assert_eq!(value["version"], VERSION);
@@ -269,7 +303,7 @@ mod tests {
         assert_eq!(driver["name"], TOOL);
         assert_eq!(driver["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(driver["informationUri"], env!("CARGO_PKG_REPOSITORY"));
-        assert_eq!(driver["rules"].as_array().unwrap().len(), ALL_LINTS.len());
+        assert_eq!(driver["rules"].as_array().unwrap().len(), Lint::ALL.len());
         assert_eq!(runs[0]["results"], json!([]));
     }
 
@@ -304,10 +338,11 @@ mod tests {
                     },
                 ],
                 rest: None,
+                edges: vec![],
             },
         };
 
-        let value: Value = serde_json::from_str(&render(&[diag])).unwrap();
+        let value: Value = serde_json::from_str(&render(Path::new(""), &[diag]).unwrap()).unwrap();
         let result = &value["runs"][0]["results"][0];
         assert_eq!(result["ruleId"], "module-cycle");
         assert_eq!(result["ruleIndex"], 0);
@@ -353,7 +388,7 @@ mod tests {
             },
         };
 
-        let value: Value = serde_json::from_str(&render(&[diag])).unwrap();
+        let value: Value = serde_json::from_str(&render(Path::new(""), &[diag]).unwrap()).unwrap();
         let result = &value["runs"][0]["results"][0];
         assert!(result.get("locations").is_none());
         assert!(result.get("relatedLocations").is_none());

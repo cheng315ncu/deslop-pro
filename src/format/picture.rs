@@ -14,7 +14,7 @@ const BAR: usize = 40;
 pub fn draw(picture: &Picture, paint: &Paint) -> Vec<String> {
     let lines = match picture {
         Picture::None => Vec::new(),
-        Picture::Circle { steps, rest } => circle(steps, rest.as_deref(), paint),
+        Picture::Circle { steps, rest, .. } => circle(steps, rest.as_deref(), paint),
         Picture::Spread {
             owner,
             field,
@@ -218,6 +218,7 @@ mod tests {
                 step("socket", "src/net/socket.rs", 5, "listen uses Stream"),
             ],
             rest: Some("not drawn: 1 more module".into()),
+            edges: vec![],
         };
         assert_eq!(
             plain(&picture),

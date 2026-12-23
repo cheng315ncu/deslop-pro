@@ -50,6 +50,8 @@ Pass `--lang` to check one language (`rust`, `typescript`/`ts`/`js`, `go`, `pyth
 deslop --lang ts
 ```
 
+Pass `--rule` to run one rule, such as `deslop --rule module-cycle`. A crate or module name as the first argument checks only that part.
+
 `junk-drawer` reports modules with at least eight disconnected groups of entities that callers use from at least two other modules. A shared type or helper can connect the entities into one group.
 
 `speculative-abstraction` reports internal contracts such as a private trait backed by only one type. Concrete test doubles count as implementations, and public contracts are exempt.
@@ -64,6 +66,8 @@ Sure, let's just mute them:
 deslop --update-allow .deslop.allow
 deslop --allow .deslop.allow
 ```
+
+Write the reason for an entry in a comment directly above it. Updates keep it.
 
 ### Add to your `AGENTS.md`
 
