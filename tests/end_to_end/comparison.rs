@@ -324,7 +324,7 @@ fn an_exception_in_the_change_is_shown_with_its_reason_and_does_not_fail() {
     assert!(result.stdout.contains("deslop: ok, 1 excepted since "));
 }
 
-/// The replay that milestone 2 of `docs/plan.md` asks for.
+/// A change that mixes one new violation and one new edge with old ones.
 #[test]
 fn only_the_new_violation_and_the_new_edge_of_a_mixed_change_fail() {
     let trap = |name: &str| {
