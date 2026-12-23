@@ -63,6 +63,9 @@ jobs:
           cargo build --release --locked --bin deslop
           python3 -B tests/slop_corpus/check.py target/release/deslop tests/fixtures/slop_corpus --strict
 
+      - name: Replay the README's example
+        run: tests/fixtures/new_module_cycle/replay.sh target/release/deslop
+
       # The last line of the report is `deslop: ok` or
       # `deslop: N errors, well done!`; it becomes the README badge.
       - name: deslop on itself, with no allowlist

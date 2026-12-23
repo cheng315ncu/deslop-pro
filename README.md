@@ -9,6 +9,35 @@ An opinionated linter to remove sloppy code. It follows [*A Philosophy of Softwa
 
 Deslop Pro is an independent MIT-licensed continuation of [deslop-please](https://github.com/deterministic-machines/deslop-please).
 
+## See what a change added
+
+Your repository can have years of debt. `--base` reports only what your change adds:
+
+```bash
+deslop --base origin/main
+```
+
+```text
+error[module-cycle]: 3 modules in `shop/src` use each other in a circle
+  --> src/checkout/submit.ts:9:1
+  = note: members: catalog, checkout, pricing
+  = note: this change adds 1 of the 3 edges: `checkout` → `pricing`
+  = note: src/checkout/submit.ts:9:1: `checkout` uses `pricing` by 1 item: quote
+  = note: src/catalog/item.ts:4:1: `catalog` uses `checkout` by 1 item: defaultCurrency
+  = note: src/pricing/quote.ts:4:1: `pricing` uses `catalog` by 1 item: priceOf
+
+deslop: 1 new error, 1 existing since 1d2fa2871b4d, well done!
+```
+
+The change touched only `submit.ts`. The call it adds closes a cycle through two files it left alone, and the report points at that call. The last note and the drawing are left out here. Replay it with [this example](tests/fixtures/new_module_cycle/):
+
+```bash
+tests/fixtures/new_module_cycle/replay.sh target/release/deslop
+```
+
+- [What counts as new](docs/comparison.md), and how to record an exception
+- [A GitHub Actions workflow](docs/examples/deslop.yml) that starts in report-only mode
+
 ## Install
 
 Install the `deslop` command from source or run it with Nix.
@@ -23,6 +52,8 @@ Once a GitHub release is published, download a prebuilt Linux or Apple Silicon b
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cheng315ncu/deslop-pro/main/install.sh | sh
 ```
+
+It installs to `~/.local/bin`. Set `DESLOP_VERSION=0.2.0` to pin a version and `DESLOP_INSTALL_DIR` to choose another directory. To uninstall, delete the `deslop` file.
 
 Supports Rust, TypeScript, JavaScript, Go and Python. More languages are welcome as long as they have a [`tree-sitter`](https://tree-sitter.github.io/tree-sitter/) grammar.
 
@@ -87,6 +118,8 @@ They are really just one single idea: **deep** modules, **narrow** interfaces.
 Deep modules hide the details from you and your agents, so you only need to care about the narrow interface.
 
 ### module-cycle
+
+Modules that use each other in a circle cannot be read, tested or moved one at a time. [Trigger, limitations and exceptions](docs/rules/module-cycle.md)
 
 ![module-cycle: before, modules kinds and socket use each other, though listen, Stream::new and BACKLOG_MOST only form a chain; after, BACKLOG_MOST moves into kinds and only socket uses kinds](docs/module-cycle.svg)
 
