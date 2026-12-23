@@ -37,6 +37,7 @@ tests/fixtures/new_module_cycle/replay.sh target/release/deslop
 
 - [What counts as new](docs/comparison.md), and how to record an exception
 - [A GitHub Actions workflow](docs/examples/deslop.yml) that starts in report-only mode
+- [How often the rules are right](benchmarks/README.md)
 
 ## Install
 
@@ -154,7 +155,7 @@ for example `export(path, ExportOptions { overwrite: true, ..Default::default() 
 
 ### feature-envy
 
-A function that adds together four distinct measurements from another module and uses none of its own module's items may belong with those measurements. The rule requires at least four distinct items from that target and two thirds of the function's distinct uses to point there. Repeated uses of one member count once.
+A function that adds together four distinct measurements from another module and uses none of its own module's items may belong with those measurements. The rule requires at least four distinct items from that target and two thirds of the function's distinct uses to point there. Repeated uses of one member count once. [Trigger, limitations and exceptions](docs/rules/feature-envy.md)
 
 ### hollow-test
 

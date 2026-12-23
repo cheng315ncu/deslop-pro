@@ -374,6 +374,28 @@ fn feature_envy_distinguishes_same_line_work_from_format_inputs() {
     );
 }
 
+/// A comment around the returned string and locals that only hold its parts
+/// change nothing; a local that also decides something is work.
+#[test]
+fn feature_envy_reads_formatting_however_it_is_written() {
+    let findings = feature_envy_findings("feature_envy_format_inputs", Some("written_around"));
+    let mut keys: Vec<_> = findings
+        .iter()
+        .map(|finding| finding["key"].as_str().unwrap())
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "example.com/format-inputs::Decided",
+            "format-inputs/web/javascript::decided",
+            "format-inputs/web/typescript::decided",
+            "format_inputs::decided",
+            "rendering::decided",
+        ],
+    );
+}
+
 #[test]
 fn feature_envy_reports_work_in_a_shadowed_rust_format_macro() {
     let findings = feature_envy_findings("feature_envy", Some("shadowed_format"));

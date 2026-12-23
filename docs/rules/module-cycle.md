@@ -33,3 +33,5 @@ Look at what the edge carries, not only at its direction.
 - **TypeScript constants are missed.** An edge whose only use is an exported constant that is not a function is not seen.
 - **Packages are not compared.** Two workspace packages that import each other are not reported by this rule.
 - **Names are resolved from syntax.** A dependency through reflection, dependency injection or a string is not seen.
+
+Measured on public repositories, every reported cycle was real: see the [scorecard](../../benchmarks/README.md).
