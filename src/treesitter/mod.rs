@@ -81,6 +81,12 @@ pub fn build(
     Ok(resolve::build_model(layout, summaries, &frontends))
 }
 
+/// Whether `root` holds a workspace of one of `languages`, or of any if that
+/// is empty.
+pub fn is_workspace(root: &Path, languages: &[Language]) -> bool {
+    !frontends(root, languages).is_empty()
+}
+
 fn frontends(root: &Path, languages: &[Language]) -> Vec<Box<dyn LanguageFrontend>> {
     let all: [Box<dyn LanguageFrontend>; 4] = [
         Box::new(RustFrontend),

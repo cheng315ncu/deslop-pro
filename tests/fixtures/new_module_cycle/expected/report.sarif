@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "deslop",
+          "version": "<version>",
+          "informationUri": "https://github.com/cheng315ncu/deslop-pro",
+          "rules": [
+            {
+              "id": "module-cycle",
+              "shortDescription": {
+                "text": "Modules depend on each other in a cycle"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "tangle",
+              "shortDescription": {
+                "text": "Items depend on each other in a cycle across modules or beyond what fits in mind"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "field-leak",
+              "shortDescription": {
+                "text": "A struct field is manipulated outside its owning type"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "shallow-module",
+              "shortDescription": {
+                "text": "A module exposes too much of its interface relative to what it hides"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "wide-directory",
+              "shortDescription": {
+                "text": "A directory holds too many files and subdirectories"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "long-file",
+              "shortDescription": {
+                "text": "A source file exceeds the maximum line count"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "time-in-test",
+              "shortDescription": {
+                "text": "A test waits for real time to pass or reads the real clock"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "pass-through-chain",
+              "shortDescription": {
+                "text": "A function delegates through several forwarding layers"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "boolean-trap",
+              "shortDescription": {
+                "text": "A signature has many positional booleans or parameters"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "feature-envy",
+              "shortDescription": {
+                "text": "A function works mostly with one foreign type or module"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "hollow-test",
+              "shortDescription": {
+                "text": "A test has no assertion tied to the behavior it exercises"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "junk-drawer",
+              "shortDescription": {
+                "text": "Externally used entities have little in common"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "parrot-comment",
+              "shortDescription": {
+                "text": "A comment repeats the adjacent statement"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "silent-fallback",
+              "shortDescription": {
+                "text": "A broad error path substitutes a default value"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "speculative-abstraction",
+              "shortDescription": {
+                "text": "An internal contract has at most one implementation"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "structural-clone",
+              "shortDescription": {
+                "text": "Long functions repeat the same normalized body"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "swallowed-error",
+              "shortDescription": {
+                "text": "An error is discarded or its handler takes no corrective action"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "thin-wrapper",
+              "shortDescription": {
+                "text": "A type mostly exposes or forwards its fields"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "tramp-data",
+              "shortDescription": {
+                "text": "A parameter passes unchanged through several calls"
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "module-cycle",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "3 modules in `shop/src` use each other in a circle\nmembers: catalog, checkout, pricing\nthis change adds 1 of the 3 edges: `checkout` → `pricing`\nsrc/checkout/submit.ts:9:1: `checkout` uses `pricing` by 1 item: quote\nsrc/catalog/item.ts:4:1: `catalog` uses `checkout` by 1 item: defaultCurrency\nsrc/pricing/quote.ts:4:1: `pricing` uses `catalog` by 1 item: priceOf\nif `checkout` only needs a value from `pricing`, pass that value in; if the dependency is intentional, allow `module-cycle shop/src/checkout -> shop/src/pricing` and write the reason above it"
+          },
+          "partialFingerprints": {
+            "deslop-please/v1": "shop/src/catalog,shop/src/checkout,shop/src/pricing",
+            "primaryLocationLineHash": "a4cc08d1f972d107:1"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/checkout/submit.ts"
+                },
+                "region": {
+                  "startLine": 9,
+                  "startColumn": 1
+                }
+              }
+            }
+          ],
+          "relatedLocations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/checkout/submit.ts"
+                },
+                "region": {
+                  "startLine": 9,
+                  "startColumn": 1
+                }
+              },
+              "id": 1,
+              "message": {
+                "text": "`checkout`: submit uses quote"
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/pricing/quote.ts"
+                },
+                "region": {
+                  "startLine": 4,
+                  "startColumn": 1
+                }
+              },
+              "id": 2,
+              "message": {
+                "text": "`pricing`: quote uses priceOf"
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/catalog/item.ts"
+                },
+                "region": {
+                  "startLine": 4,
+                  "startColumn": 1
+                }
+              },
+              "id": 3,
+              "message": {
+                "text": "`catalog`: priceOf uses defaultCurrency"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

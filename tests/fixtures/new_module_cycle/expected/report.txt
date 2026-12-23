@@ -1,0 +1,19 @@
+error[module-cycle]: 3 modules in `shop/src` use each other in a circle
+  --> src/checkout/submit.ts:9:1
+  = note: members: catalog, checkout, pricing
+  = note: this change adds 1 of the 3 edges: `checkout` → `pricing`
+  = note: src/checkout/submit.ts:9:1: `checkout` uses `pricing` by 1 item: quote
+  = note: src/catalog/item.ts:4:1: `catalog` uses `checkout` by 1 item: defaultCurrency
+  = note: src/pricing/quote.ts:4:1: `pricing` uses `catalog` by 1 item: priceOf
+  = note: if `checkout` only needs a value from `pricing`, pass that value in; if the dependency is intentional, allow `module-cycle shop/src/checkout -> shop/src/pricing` and write the reason above it
+    ┌─▶ checkout
+    │     ┃ checkout/submit.ts:9  submit uses quote
+    │     ▼
+    │   pricing
+    │     │ pricing/quote.ts:4    quote uses priceOf
+    │     ▼
+    │   catalog
+    │     │ catalog/item.ts:4     priceOf uses defaultCurrency
+    └─────┘
+
+deslop: 1 new error, 1 existing since 1d2fa2871b4d, well done!

@@ -2,6 +2,7 @@
 //! workspaces: enforces deep modules and narrow interfaces.
 
 mod allow;
+mod compare;
 mod configuration;
 mod format;
 mod graph;
@@ -15,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use allow::AllowList;
+use compare::{Comparison, Request};
 use configuration::Configuration;
 use format::Report;
 use lint::Lint;
@@ -49,6 +51,8 @@ struct Options {
     scope: Option<String>,
     allow: Option<PathBuf>,
     update_allow: Option<PathBuf>,
+    /// The revision to compare with.
+    base: Option<String>,
     /// The rules to run; every one, if empty.
     rules: Vec<Lint>,
     format: OutputFormat,
@@ -61,7 +65,7 @@ fn usage() -> String {
     let lints = lint_names();
     format!(
         "\
-usage: {TOOL} [crate_or_mod] [--rule <rule>]
+usage: {TOOL} [crate_or_mod] [--base <revision>] [--rule <rule>]
        [--allow <path>] [--update-allow <path>]
        [--lang <rust|typescript|go|python>] [--target <triple>]
        [-F, --features <features>] [--all-features] [--no-default-features]
@@ -72,6 +76,9 @@ Runs the lints on the Rust, TypeScript/JavaScript, Go and Python workspace:
 
 options:
   <crate_or_mod>               check only one crate, package, or module
+  --base <revision>            report only what the change since <revision> added:
+                               scans the commit where <revision> and HEAD parted
+                               and the working tree, both in full (needs Git)
   --rule <rule>                run only this lint; may be given more than once
   --allow <path>               suppress listed existing debt; new errors still fail
   --update-allow <path>        write current diagnostics to <path>; entries outside
@@ -115,7 +122,8 @@ fn lint_names() -> String {
 }
 
 /// The flags, and whether each takes a value. `-F` is `--features`.
-const FLAGS: [(&str, bool); 10] = [
+const FLAGS: [(&str, bool); 11] = [
+    ("--base", true),
     ("--rule", true),
     ("--allow", true),
     ("--update-allow", true),
@@ -137,6 +145,7 @@ fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
         scope: None,
         allow: None,
         update_allow: None,
+        base: None,
         rules: Vec::new(),
         format: OutputFormat::Text,
         languages: Vec::new(),
@@ -181,6 +190,12 @@ fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
                     return Err("'--update-allow' needs a path".to_owned());
                 }
                 options.update_allow = Some(PathBuf::from(value));
+            }
+            "--base" => {
+                if value.is_empty() {
+                    return Err("'--base' needs a revision".to_owned());
+                }
+                options.base = Some(value.to_owned());
             }
             "--rule" => {
                 if value.is_empty() {
@@ -231,6 +246,9 @@ fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
     }
     if options.allow.is_some() && options.update_allow.is_some() {
         return Err("'--allow' and '--update-allow' cannot be given together".to_owned());
+    }
+    if options.base.is_some() && options.update_allow.is_some() {
+        return Err("'--base' and '--update-allow' cannot be given together".to_owned());
     }
     if options.update_allow.is_some() {
         match options.format {
@@ -309,7 +327,21 @@ fn run(options: Options) -> Result<bool, Error> {
         .allow
         .as_ref()
         .map(|path| path.display().to_string());
-    let report = checked(root, &options, &selection, allow_path)?;
+    let report = match &options.base {
+        Some(revision) => {
+            let request = Request {
+                root: &root,
+                scope,
+                rules: &options.rules,
+                languages: &options.languages,
+                configuration: &options.configuration,
+                allow: options.allow.as_deref(),
+            };
+            let comparison = Comparison::new(&request, revision, &model, &selection)?;
+            Report::compared(root, comparison, allow_path)
+        }
+        None => checked(root, &options, &selection, allow_path)?,
+    };
     match options.format {
         OutputFormat::Text => print!("{}", format::render(&report)),
         OutputFormat::Json => print!("{}", format::render_json(&report)),
@@ -339,6 +371,7 @@ fn checked(
         reported,
         fixed_allowed,
         allow_path,
+        comparison: None,
     })
 }
 
@@ -532,6 +565,10 @@ mod tests {
             &["--rule"],
             &["--rule="],
             &["--rule", "god-class"],
+            &["--base"],
+            &["--base="],
+            &["--base", "a", "--base", "b"],
+            &["--base", "a", "--update-allow", "b"],
         ] {
             assert!(parsed(words).is_err(), "{words:?}");
         }

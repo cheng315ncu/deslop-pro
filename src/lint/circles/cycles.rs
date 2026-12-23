@@ -13,6 +13,14 @@ use crate::model::{ItemKind, Model, NodeId};
 /// By parent, the ties between its children, each by its user and used.
 type Ties = BTreeMap<NodeId, BTreeMap<(NodeId, NodeId), Tie>>;
 
+/// Each use of one sibling by another, in a circle or not, by full names.
+pub fn dependencies(model: &Model) -> impl Iterator<Item = (String, String)> {
+    ties(model)
+        .into_values()
+        .flat_map(BTreeMap::into_keys)
+        .map(|(user, used)| (model.tree.display(user), model.tree.display(used)))
+}
+
 fn ties(model: &Model) -> Ties {
     let tree = &model.tree;
     let mut ties = Ties::new();

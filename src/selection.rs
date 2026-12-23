@@ -45,9 +45,18 @@ impl<'a> Selection<'a> {
         })
     }
 
+    pub fn has_scope(&self) -> bool {
+        self.scope.is_some()
+    }
+
     /// The findings of the chosen rules in the chosen crate or module.
     pub fn check(&self) -> Vec<Diagnostic> {
         self.chosen_rules(lint::check(self.model, self.scope))
+    }
+
+    /// The findings of the chosen rules in the whole workspace.
+    pub fn check_everywhere(&self) -> Vec<Diagnostic> {
+        self.chosen_rules(lint::check(self.model, None))
     }
 
     fn chosen_rules(&self, mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {

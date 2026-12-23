@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "count": 1,
+  "fixed_allowed": 0,
+  "diagnostics": [
+    {
+      "lint": "module-cycle",
+      "key": "shop/src/catalog,shop/src/checkout,shop/src/pricing",
+      "message": "3 modules in `shop/src` use each other in a circle",
+      "notes": [
+        "members: catalog, checkout, pricing",
+        "this change adds 1 of the 3 edges: `checkout` → `pricing`",
+        "src/checkout/submit.ts:9:1: `checkout` uses `pricing` by 1 item: quote",
+        "src/catalog/item.ts:4:1: `catalog` uses `checkout` by 1 item: defaultCurrency",
+        "src/pricing/quote.ts:4:1: `pricing` uses `catalog` by 1 item: priceOf",
+        "if `checkout` only needs a value from `pricing`, pass that value in; if the dependency is intentional, allow `module-cycle shop/src/checkout -> shop/src/pricing` and write the reason above it"
+      ],
+      "file": "src/checkout/submit.ts",
+      "line": 9,
+      "edges": [
+        {
+          "from": "shop/src/checkout",
+          "to": "shop/src/pricing",
+          "file": "src/checkout/submit.ts",
+          "line": 9,
+          "items": [
+            "quote"
+          ],
+          "new": true
+        },
+        {
+          "from": "shop/src/catalog",
+          "to": "shop/src/checkout",
+          "file": "src/catalog/item.ts",
+          "line": 4,
+          "items": [
+            "defaultCurrency"
+          ],
+          "new": false
+        },
+        {
+          "from": "shop/src/pricing",
+          "to": "shop/src/catalog",
+          "file": "src/pricing/quote.ts",
+          "line": 4,
+          "items": [
+            "priceOf"
+          ],
+          "new": false
+        }
+      ]
+    }
+  ],
+  "comparison": {
+    "base": "main",
+    "commit": "1d2fa2871b4d6aee5ef96aab6f37ce43670dbbbf",
+    "existing": [
+      {
+        "lint": "boolean-trap",
+        "key": "shop/src/legacy/export::exportOrders",
+        "message": "`exportOrders` has 3 positional boolean parameters",
+        "notes": [
+          "arity=4"
+        ],
+        "file": "src/legacy/export.ts",
+        "line": 1
+      }
+    ],
+    "resolved": [],
+    "excepted": [],
+    "new_exceptions": []
+  }
+}
