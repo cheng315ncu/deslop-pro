@@ -158,8 +158,10 @@ impl Checkout {
             .spawn()
             .map_err(cannot_run_git)?;
         let mut asked = BufWriter::new(batch.stdin.take().expect("a piped stdin"));
-        let mut answers = BufReader::new(batch.stdout.take().expect("a piped stdout"));
         let read = std::thread::scope(|scope| {
+            // Close stdout before joining the writer. On a file error Git may
+            // be blocked sending blobs while the writer waits to send IDs.
+            let mut answers = BufReader::new(batch.stdout.take().expect("a piped stdout"));
             let entries = &entries;
             scope.spawn(move || {
                 for (_, object, _) in entries {
@@ -176,8 +178,6 @@ impl Checkout {
                     .map_err(|e| Error::new(format!("{}: {e}", path.display())))
             })
         });
-        // Closes the pipe first, so Git ends even when reading stopped early.
-        drop(answers);
         let ended = batch.wait().map_err(cannot_run_git)?;
         read?;
         if ended.success() {
@@ -195,10 +195,22 @@ impl Checkout {
         for directory in directories {
             let installed = root.join(directory).join("node_modules");
             let target = self.root.join(directory);
-            if !installed.is_dir() || !target.is_dir() || target.join("node_modules").exists() {
+            if !installed.is_dir() || !target.is_dir() {
                 continue;
             }
-            self.link_packages(&from, &installed, &target.join("node_modules"))?;
+            // A directory in the working tree may have been a symlink in the
+            // base. Never create node_modules through such a link.
+            let modules = target.join("node_modules");
+            if target
+                .ancestors()
+                .take_while(|path| *path != self.copy)
+                .any(Path::is_symlink)
+                || modules.exists()
+                || modules.is_symlink()
+            {
+                continue;
+            }
+            self.link_packages(&from, &installed, &modules)?;
         }
         Ok(())
     }

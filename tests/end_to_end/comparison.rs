@@ -497,6 +497,27 @@ fn ignored_files_that_git_tracks_are_ignored_on_both_sides() {
 
 #[cfg(unix)]
 #[test]
+fn linking_dependencies_does_not_follow_a_base_directory_symlink() {
+    let workspace = repository(
+        "base-directory-link",
+        &[("package.json", r#"{"name":"app"}"#), ("index.ts", "export const x = 1;")],
+    );
+    let original = workspace.join("original");
+    std::fs::create_dir(&original).unwrap();
+    let src = workspace.join("src");
+    std::os::unix::fs::symlink(&original, &src).unwrap();
+    git(&workspace, &["add", "src"]);
+    git(&workspace, &["commit", "-q", "-m", "link"]);
+    std::fs::remove_file(&src).unwrap();
+    write(&workspace, "src/item.ts", "export const item = 2;");
+    std::fs::create_dir(src.join("node_modules")).unwrap();
+
+    compared(&workspace, &[]);
+    assert!(!original.join("node_modules").exists());
+}
+
+#[cfg(unix)]
+#[test]
 fn packages_linked_in_node_modules_import_each_other_on_both_sides() {
     let workspace = repository(
         "base-node-modules",
