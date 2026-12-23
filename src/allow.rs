@@ -170,6 +170,33 @@ impl AllowList {
             .count()
     }
 
+    /// The entries that `before` does not have, as a list of its own, and the
+    /// reason of each.
+    pub fn added_since(&self, before: &AllowList) -> (AllowList, Vec<Exception>) {
+        let mut seen = HashSet::new();
+        let exceptions: Vec<Exception> = self
+            .lines
+            .iter()
+            .enumerate()
+            .filter_map(|(at, line)| {
+                let Line::Entry(lint, key) = line else {
+                    return None;
+                };
+                let entry = (*lint, key.clone());
+                (!before.entries.contains(&entry) && seen.insert(entry)).then(|| Exception {
+                    lint: *lint,
+                    key: key.clone(),
+                    reason: self.reason(at),
+                })
+            })
+            .collect();
+        let lines = exceptions
+            .iter()
+            .map(|exception| Line::Entry(exception.lint, exception.key.clone()))
+            .collect();
+        (AllowList::from_lines(lines), exceptions)
+    }
+
     /// The first of the comment lines directly above the entry at `at`.
     fn reason_start(&self, at: usize) -> usize {
         let is_reason = |line: &Line| {
@@ -282,6 +309,14 @@ impl AllowList {
             .position(|line| matches!(line, Line::Entry(..)));
         first.map_or(self.lines.len(), |at| self.reason_start(at))
     }
+}
+
+/// An entry that a change added to the allow file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exception {
+    pub lint: Lint,
+    pub key: String,
+    pub reason: Option<String>,
 }
 
 /// What a new file starts with. It is no entry's reason.
@@ -438,5 +473,16 @@ mod tests {
             updated(&old, &[leak("b")]).0,
             old.replace("leak a", "leak b")
         );
+    }
+
+    #[test]
+    fn an_added_entry_comes_with_its_reason() {
+        let before = AllowList::parse("field-leak a\n").unwrap();
+        let after = "field-leak a\n# billing: wire format,\n# see #12\nfield-leak b\n";
+        let (added, exceptions) = AllowList::parse(after).unwrap().added_since(&before);
+        assert!(added.allows(&leak("b")) && !added.allows(&leak("a")));
+        assert_eq!(exceptions.len(), 1);
+        let reason = exceptions[0].reason.as_deref();
+        assert_eq!(reason, Some("billing: wire format, see #12"));
     }
 }

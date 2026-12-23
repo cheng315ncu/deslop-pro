@@ -18,6 +18,18 @@ struct Written {
     ties: BTreeMap<(ThingId, ThingId), Tie>,
 }
 
+/// Each use of one thing by another, in a tangle or not, by full names.
+pub fn dependencies(model: &Model, graph: &Graph) -> impl Iterator<Item = (String, String)> {
+    let uses: BTreeSet<(ThingId, ThingId)> = graph
+        .uses
+        .iter()
+        .filter_map(|usage| Some((usage.user?, graph.thing_of[usage.item.index()]?)))
+        .filter(|(user, used)| user != used)
+        .collect();
+    uses.into_iter()
+        .map(|(user, used)| (full_name(model, graph, user), full_name(model, graph, used)))
+}
+
 pub fn check(model: &Model, graph: &Graph, scope: Option<NodeId>) -> Vec<Diagnostic> {
     let mut written: Vec<Written> = graph
         .tangles

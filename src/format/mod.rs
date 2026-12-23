@@ -10,7 +10,9 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::lint::{Diagnostic, Edge};
+use crate::allow::Exception;
+use crate::compare::Comparison;
+use crate::lint::{Diagnostic, Edge, HELD_IN_MIND};
 use crate::{Error, TOOL};
 
 /// The version of the JSON output. A field can be added under the same
@@ -26,6 +28,25 @@ pub struct Report {
     /// How many allowed entries nothing needs any more.
     pub fixed_allowed: usize,
     pub allow_path: Option<String>,
+    /// Set when the run compared with a base; its new findings are `reported`.
+    pub comparison: Option<Comparison>,
+}
+
+impl Report {
+    /// The report of a run that compared with a base: what is new fails.
+    pub fn compared(
+        root: PathBuf,
+        mut comparison: Comparison,
+        allow_path: Option<String>,
+    ) -> Report {
+        Report {
+            root,
+            reported: std::mem::take(&mut comparison.new),
+            fixed_allowed: comparison.fixed_allowed,
+            allow_path,
+            comparison: Some(comparison),
+        }
+    }
 }
 
 pub fn render(report: &Report) -> String {
@@ -47,13 +68,38 @@ pub fn render(report: &Report) -> String {
             paint.bold("note:")
         );
     }
+    if let Some(comparison) = &report.comparison {
+        write_exceptions(&mut out, comparison, &paint);
+        let resolved = comparison.resolved.iter().map(|finding| {
+            let place = place(finding).map_or(String::new(), |place| format!("  {place}"));
+            format!("{} {}{place}", finding.lint.name(), finding.key)
+        });
+        write_list(&mut out, "resolved", resolved.collect(), &paint);
+    }
+
+    let since = report.comparison.as_ref().map(|comparison| {
+        let short = &comparison.commit[..comparison.commit.len().min(12)];
+        let counts = [
+            (comparison.existing.len(), "existing"),
+            (comparison.resolved.len(), "resolved"),
+            (comparison.excepted.len(), "excepted"),
+        ];
+        let counts: Vec<String> = counts
+            .into_iter()
+            .filter(|&(count, _)| count > 0)
+            .map(|(count, what)| format!(", {count} {what}"))
+            .collect();
+        format!("{} since {short}", counts.concat())
+    });
+    let new = if since.is_some() { "new " } else { "" };
+    let since = since.unwrap_or_default();
     if report.reported.is_empty() {
-        let _ = writeln!(out, "{TOOL}: {}", paint.ok("ok"));
+        let _ = writeln!(out, "{TOOL}: {}{since}", paint.ok("ok"));
     } else {
         let count = report.reported.len();
         let noun = if count == 1 { "error" } else { "errors" };
-        let count = format!("{count} {noun}");
-        let _ = writeln!(out, "{TOOL}: {}, well done!", paint.error(&count));
+        let count = format!("{count} {new}{noun}");
+        let _ = writeln!(out, "{TOOL}: {}{since}, well done!", paint.error(&count));
     }
     out
 }
@@ -88,6 +134,29 @@ fn place(diagnostic: &Diagnostic) -> Option<String> {
     Some(format!("{}:{}:1", location.file, location.line))
 }
 
+/// The entries the change added to the allow file: what a reviewer approves by
+/// approving the change.
+fn write_exceptions(out: &mut String, comparison: &Comparison, paint: &Paint) {
+    let entries = comparison.exceptions.iter().map(|exception| {
+        let reason = exception.reason.as_deref().unwrap_or("no reason given");
+        format!("{} {}  ({reason})", exception.lint.name(), exception.key)
+    });
+    write_list(out, "new exception", entries.collect(), paint);
+}
+
+fn write_list(out: &mut String, what: &str, entries: Vec<String>, paint: &Paint) {
+    let label = paint.bold(&format!("{what}:"));
+    for entry in entries.iter().take(HELD_IN_MIND) {
+        let _ = writeln!(out, "{label} {entry}");
+    }
+    if entries.len() > HELD_IN_MIND {
+        let _ = writeln!(out, "{label} and {} more", entries.len() - HELD_IN_MIND);
+    }
+    if !entries.is_empty() {
+        out.push('\n');
+    }
+}
+
 /// Like cargo: `CARGO_TERM_COLOR=always|never` decides, then `NO_COLOR`, then
 /// whether stdout is a terminal.
 fn stdout_has_color() -> bool {
@@ -115,7 +184,29 @@ pub fn render_json(report: &Report) -> String {
     if let Some(path) = &report.allow_path {
         out["allow_path"] = json!(path);
     }
+    if let Some(comparison) = &report.comparison {
+        out["comparison"] = json!({
+            "base": comparison.revision,
+            "commit": comparison.commit,
+            "existing": all(&comparison.existing),
+            "resolved": all(&comparison.resolved),
+            "excepted": all(&comparison.excepted),
+            "new_exceptions": comparison
+                .exceptions
+                .iter()
+                .map(exception_json)
+                .collect::<Vec<_>>(),
+        });
+    }
     serde_json::to_string_pretty(&out).expect("diagnostics serialize to JSON") + "\n"
+}
+
+fn exception_json(exception: &Exception) -> Value {
+    json!({
+        "lint": exception.lint.name(),
+        "key": exception.key,
+        "reason": exception.reason,
+    })
 }
 
 fn diagnostic_json(diagnostic: &Diagnostic) -> Value {

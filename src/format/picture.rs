@@ -13,7 +13,7 @@ const BAR: usize = 40;
 /// The lines of `picture`, indented to sit under a report's notes.
 pub fn draw(picture: &Picture, paint: &Paint) -> Vec<String> {
     let lines = match picture {
-        Picture::None => Vec::new(),
+        Picture::None | Picture::Copies(_) => Vec::new(),
         Picture::Circle { steps, rest, .. } => circle(steps, rest.as_deref(), paint),
         Picture::Spread {
             owner,

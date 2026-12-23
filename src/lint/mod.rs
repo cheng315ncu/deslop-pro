@@ -34,6 +34,8 @@ mod thin_wrapper;
 #[path = "data_flow/tramp_data.rs"]
 mod tramp_data;
 
+use std::collections::HashSet;
+
 use crate::graph::{Graph, ThingId};
 use crate::model::{Language, Model, NodeId, NodeKind, Tree};
 
@@ -163,6 +165,8 @@ pub enum Picture {
         /// Every tie between the members, those of fewest items first.
         edges: Vec<Edge>,
     },
+    /// The functions that share a body. Nothing is drawn: the notes list them.
+    Copies(Vec<(String, Location)>),
     /// A field, `owner`'s, and the modules whose code works on it, with how
     /// many places in each, most first; then what of its other fields is
     /// known outside, and what is kept.
@@ -228,6 +232,15 @@ pub fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
     diagnostics.extend(tramp_data::check(model, scope));
     diagnostics.sort_by(|a, b| (a.lint, &a.key, &a.location).cmp(&(b.lint, &b.key, &b.location)));
     diagnostics
+}
+
+/// Every dependency a circle could be made of, whether or not it is in one now:
+/// the lint that would report it, the user and the used.
+pub fn dependencies(model: &Model) -> HashSet<(Lint, String, String)> {
+    let modules = cycles::dependencies(model).map(|(a, b)| (Lint::ModuleCycle, a, b));
+    let graph = Graph::new(model);
+    let things = tangles::dependencies(model, &graph).map(|(a, b)| (Lint::Tangle, a, b));
+    modules.chain(things).collect()
 }
 
 pub fn resolve_node(model: &Model, query: &str) -> Option<NodeId> {

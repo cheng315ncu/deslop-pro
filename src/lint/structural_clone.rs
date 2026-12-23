@@ -40,6 +40,16 @@ pub(super) fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
                 .map(|(path, _, body)| format!("{path}::{}", body.name))
                 .collect::<Vec<_>>()
                 .join(" | ");
+            let copies = group
+                .iter()
+                .map(|(path, _, body)| {
+                    let site = Location {
+                        file: (*path).to_owned(),
+                        line: body.line,
+                    };
+                    (format!("{path}::{}", body.name), site)
+                })
+                .collect();
             let notes = group
                 .iter()
                 .filter(|(other, _, member)| (*other, member.line) != (*path, body.line))
@@ -58,7 +68,7 @@ pub(super) fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
                     line: body.line,
                 }),
                 notes,
-                picture: Picture::None,
+                picture: Picture::Copies(copies),
             })
         })
         .collect()

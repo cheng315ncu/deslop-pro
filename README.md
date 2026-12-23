@@ -67,7 +67,7 @@ deslop --update-allow .deslop.allow
 deslop --allow .deslop.allow
 ```
 
-Write the reason for an entry in a comment directly above it. Updates keep it.
+Write the reason for an entry in a comment directly above it. Updates keep it. For pull requests, prefer [`--base`](docs/comparison.md).
 
 ### Add to your `AGENTS.md`
 
@@ -169,7 +169,9 @@ then builds the musl target, tests the CLI and runs it on this repository.
 
 Run `cargo test --release --locked` and the [corpus check](tests/slop_corpus/README.md)
 when changing a lint. CI checks expected diagnostics, clean examples and
-unmarked findings across all 12 candidate rules.
+unmarked findings across all 12 candidate rules. When a change to a report is
+intended, `UPDATE_EXPECTED=1 cargo test --release` rewrites the example's expected
+output; review the diff.
 
 ## Releases
 
