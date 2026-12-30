@@ -1,6 +1,6 @@
 # Experimental language scorecard
 
-Measured on 2026-12-30 with the 0.3.0 candidate at `286da82`. Kotlin, Dart, C and C++ remain opt-in. Keep the four checks advisory. We found two false positives in Dart, and most language and rule combinations have too few examples to assess. No human review or owner acceptance is implied by the automated labels.
+The initial measurements used the 0.3.0 candidate at `286da82` on 2026-12-30. The final section compares later builds. Kotlin, Dart, C and C++ remain opt-in. Keep the four checks advisory. We found two false positives in Dart, and most language and rule combinations have too few examples to assess. No human review or owner acceptance is implied by the automated labels.
 
 ## Reproduce
 
@@ -98,3 +98,16 @@ The local Linux ARM64 run pinned four Rayon workers to CPUs 8–11. It scanned 1
 | Against HEAD | 25.40, 23.61, 24.13 | 24.13 | 845.0 |
 
 On this ARM64 host a clean container build with Rust 1.99.1 and dependency downloads took 35.5 seconds for the first candidate. Rebuilds used the Cargo cache. The measured `286da82` CLI is 25,530,328 bytes and the local test archive is 4,917,767 bytes. Release builds can differ with toolchain and packaging. Trust the checksum bundled with the specific release you install.
+
+A [four-vCPU Linux x86-64 run](https://github.com/cheng315ncu/deslop-pro/actions/runs/52702050286) at `8146e11` took 23.46 s and 910.5 MiB for the full scan, then 48.70 s and 1,028.1 MiB for `--base HEAD`. That full scan averaged 14.25 s per million lines on this one checkout. The budget applies to a full scan.
+
+### Peak memory during comparisons
+
+At [`cb4b25d`](https://github.com/cheng315ncu/deslop-pro/commit/cb4b25db7c36ea527a58ff8ca4e837a344a91021), Deslop keeps the findings and matching information and releases the working tree model before parsing the base. On the same Linux ARM64 host, each pair below used the same Rust version, CPU affinity and ZeroClaw checkout, with four workers and three runs per binary. Each row reports the median wall time and highest peak RSS for `--base HEAD`.
+
+| Target and Rust | CPUs | Before | After (`cb4b25d`) |
+| --- | --- | ---: | ---: |
+| glibc · Rust 1.99.0 | 4–7 | `374f25b` · 28.01 s · 1,028.3 MiB | 27.48 s · 974.1 MiB |
+| musl · Rust 1.99.1 | 8–11 | `286da82` · 24.13 s · 845.0 MiB | 24.71 s · 750.8 MiB |
+
+Comparing the two glibc builds returned identical JSON on all 24 workspaces, including the 12 original workspaces, the 11 additional projects and ZeroClaw. The two musl builds agreed on the 11 projects' file inventories, diagnostics and scores. Times and memory vary by run.

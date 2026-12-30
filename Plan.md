@@ -14,7 +14,7 @@
 | P3 | C++ | `fee9d4b`，CMake、標頭、namespace、類外定義與歧義處理 |
 | P4 | C 與混合專案 | `bb71f0e`、`015dec6`、`286da82`，共用標頭、檔案內符號、部分選取的例外保留及按需解析 |
 | P5 | Dart 與 Flutter | `99dae66`，多套件、URI、library、part 與產生碼 |
-| P6 | 實驗版驗收 | 11 個固定版本專案、三平台安裝演練、既有 12 個工作區與 ZeroClaw 的相容性比對。人工抽查與預設啟用仍待評估 |
+| P6 | 實驗版驗收 | `374f25b` 加入混合專案安裝測試，`cb4b25d` 降低差異掃描的峰值記憶體。11 個新語言專案、12 個既有工作區和 ZeroClaw 共 24 組比對結果一致。人工抽查與預設啟用仍待評估 |
 
 ## 1. P0｜Rust 崩潰修復
 
@@ -51,7 +51,8 @@ ulimit -c 0
 | `~/.cargo/bin/deslop-please` | 上游 0.2.0 | `3ea6a4adad0c` | 0 | 0 |
 | 上游官方 Linux ARM64 musl 封裝 | 上游 0.3.0 | `566bfd7b111e`（封裝） | 0 | 未測 |
 | Pro v0.2.1 官方 Linux ARM64 musl 執行檔 | 0.2.1 | `dd0d8eceec40` | 0 | 0 |
-| 本機 v0.3.0 候選版 Linux ARM64 musl 執行檔 | 0.3.0 | `1253f7b4b5ee` | 0 | 0 |
+| 本機候選版 `286da82` Linux ARM64 musl 執行檔 | 0.3.0 | `1253f7b4b5ee` | 0 | 0 |
+| 本機候選版 `cb4b25d` Linux ARM64 musl 執行檔 | 0.3.0 | `89ec25ce88cf` | 0 | 0 |
 
 本機也用 `let start_line = start_line.map(|line| line.max(1));` 加上丟棄結果重現。另一個獨立入口是 `pub fn f(x: Option<usize>) -> usize { let x = x.map(|n| n); x.unwrap_or(0) }`。後者改名後也回傳 0。
 
@@ -196,7 +197,7 @@ python3 -B tests/languages/check.py target/release/deslop
 python3 -B benchmarks/test_languages.py
 ```
 
-手動可在 `test` 工作流啟用 `language_samples` 取得兩份報告。`language-results.json` 涵蓋 11 個實驗語言樣本。`scale-results.json` 檢查固定版本的 ZeroClaw 是否包含重現檔與至少 100 萬行 Rust。詳見[重現指令與結果](benchmarks/languages.md)。
+手動可在 `test` 工作流啟用 `language_samples` 取得兩份報告。`language-results.json` 涵蓋 11 個實驗語言樣本。`scale-results.json` 檢查固定版本的 ZeroClaw 是否包含重現檔與至少 100 萬行 Rust。[三平台封裝與安裝演練](https://github.com/cheng315ncu/deslop-pro/actions/runs/52702055767)及[完整樣本測試](https://github.com/cheng315ncu/deslop-pro/actions/runs/52702050286)已在 `8146e11` 通過。`cb4b25d` 先保留診斷、比對鍵值和檔案路徑，再釋放工作區模型。Linux ARM64 glibc 上 `--base HEAD` 的峰值記憶體從 1,028 MiB 降到 974 MiB。詳見[重現指令與結果](benchmarks/languages.md)。
 
 ## 6. 合併、發布與回退
 
