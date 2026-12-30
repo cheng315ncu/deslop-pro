@@ -609,6 +609,38 @@ target_include_directories(app PUBLIC
 }
 
 #[test]
+fn a_partial_native_scan_keeps_the_other_languages_header_exception() {
+    for (owner, other) in [("cpp", "c"), ("c", "cpp")] {
+        let header =
+            "static int f(int a,int b,int c,int d,int e,int g,int h,int i) { return a; }\n";
+        let root = repository(
+            &format!("header-allow-{owner}"),
+            &[
+                ("src/flags.h", header),
+                (&format!("src/main.{owner}"), "#include \"flags.h\"\n"),
+                (
+                    &format!("src/other.{other}"),
+                    "int other(void) { return 1; }\n",
+                ),
+            ],
+        );
+        let update = |lang: &str| {
+            let output = run_without_path(&root, &["--lang", lang, "--update-allow", ".allow"]);
+            assert_eq!(output.code, Some(0), "{lang}: {}", output.stderr);
+            std::fs::read_to_string(root.join(".allow")).unwrap()
+        };
+        let original = update(owner);
+        assert!(
+            original.contains("boolean-trap @native/src::flags.h::f"),
+            "{original}"
+        );
+        assert_eq!(update(other), original, "{other} did not inspect flags.h");
+        write(&root, "src/flags.h", "static int f(int a) { return a; }\n");
+        assert!(!update("c,cpp").contains("boolean-trap"));
+    }
+}
+
+#[test]
 fn a_partial_scan_preserves_shared_directories_and_native_cycle_keys() {
     let root = repository(
         "partial-allow",

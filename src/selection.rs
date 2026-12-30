@@ -223,14 +223,8 @@ impl<'a> Selection<'a> {
                 return false;
             }
         }
-        if lint == Lint::ModuleCycle
-            && key.starts_with("@native/")
-            && self.languages.contains(&Language::C) != self.languages.contains(&Language::Cpp)
-        {
-            let omitted = self.omitted();
-            if omitted.incomplete || omitted.native {
-                return false;
-            }
+        if lint == Lint::ModuleCycle && key.starts_with("@native/") && self.omits_native_sources() {
+            return false;
         }
         if self.scope.is_none() && self.languages.is_empty() {
             // A default scan excludes explicitly selected frontends. Their
@@ -270,15 +264,23 @@ impl<'a> Selection<'a> {
             && let Some((file, _)) = suffix
                 .strip_prefix("::")
                 .and_then(|tail| tail.split_once("::"))
-            && let Some(language) = Path::new(file)
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .and_then(language_of)
-            && !self.languages.contains(&language)
+            && let Some(ext) = Path::new(file).extension().and_then(|ext| ext.to_str())
+            && ((ext == "h" && self.omits_native_sources())
+                || language_of(ext).is_some_and(|language| !self.languages.contains(&language)))
         {
             return false;
         }
         self.in_scope(module)
+    }
+
+    // Plain headers and module edges can belong to either side of a mixed project.
+    // A partial scan cannot infer their language from the key alone.
+    fn omits_native_sources(&self) -> bool {
+        if self.languages.contains(&Language::C) == self.languages.contains(&Language::Cpp) {
+            return false;
+        }
+        let omitted = self.omitted();
+        omitted.incomplete || omitted.native
     }
 
     /// Only ambiguous allow entries need this walk. Inspect paths once without
