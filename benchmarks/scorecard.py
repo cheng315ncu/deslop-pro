@@ -18,6 +18,7 @@ import pathlib
 import subprocess
 import sys
 import tomllib
+from collections import Counter
 
 import imports
 
@@ -72,10 +73,15 @@ def check(repository, workspace, root, tool):
     scan = subprocess.run([tool, "--rule", "module-cycle", "--json"], cwd=directory, capture_output=True, text=True)
     if scan.returncode not in (0, 1):
         sys.exit(f"{directory}: {scan.stderr}")
-    readers, rows = {}, []
+    readers, rows, skipped = {}, [], Counter()
     for finding in json.loads(scan.stdout)["diagnostics"]:
-        language = "python" if finding["file"].endswith(".py") else "typescript"
-        if not finding["file"].endswith((".py", *imports.SOURCE)):
+        source = finding.get("file") or ""
+        if source.endswith(".py"):
+            language = "python"
+        elif source.endswith(imports.SOURCE):
+            language = "typescript"
+        else:
+            skipped[pathlib.Path(source).suffix or "<no extension>"] += 1
             continue
         if language not in readers:
             readers[language] = (imports.Python if language == "python" else imports.TypeScript)(directory)
@@ -100,7 +106,7 @@ def check(repository, workspace, root, tool):
             "label": "correct" if circle(members, confirmed) else "uncertain",
             "by": "imports",
         })
-    return rows
+    return rows, skipped
 
 
 def wilson(right, total):
@@ -111,14 +117,17 @@ def wilson(right, total):
     share = right / total
     middle = share + z * z / (2 * total)
     spread = z * math.sqrt(share * (1 - share) / total + z * z / (4 * total * total))
-    return (middle - spread) / (1 + z * z / total)
+    return max(0.0, (middle - spread) / (1 + z * z / total))
 
 
 def score(tool, root, write):
     tool = str(pathlib.Path(tool).resolve())
     jobs = [(r, w, root, tool) for r in repositories() for w in r.get("workspaces", ["."])]
     with concurrent.futures.ProcessPoolExecutor(4) as pool:
-        rows = [row for found in pool.map(check, *zip(*jobs)) for row in found]
+        batches = list(pool.map(check, *zip(*jobs)))
+    rows = [row for found, _ in batches for row in found]
+    skipped = sum((missing for _, missing in batches), Counter())
+    print(f"Import verifier: {len(rows)} scored, {skipped.total()} skipped {dict(skipped)}", file=sys.stderr)
     reviewed = tomllib.loads(REVIEWED.read_text()).get("label", []) if REVIEWED.exists() else []
     for label in reviewed:
         row = next((r for r in rows if (r["repository"], r["key"]) == (label["repository"], label["key"])), None)

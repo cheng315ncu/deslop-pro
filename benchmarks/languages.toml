@@ -1,0 +1,100 @@
+# Keep holdouts out of tuning. Recheck licenses and regenerate reviews when updating pins.
+
+[[repository]]
+name = "android-architecture-samples"
+url = "https://github.com/android/architecture-samples"
+revision = "ee66e1526b84c026615df032c705842b7d2a521f"
+license = "Apache-2.0"
+license_file = "LICENSE"
+languages = "kotlin"
+holdout = false
+
+[[repository]]
+name = "square-kotlinpoet"
+url = "https://github.com/square/kotlinpoet"
+revision = "0f21f81084abc86c406e915137b070936e2e7516"
+license = "Apache-2.0"
+license_file = "LICENSE.txt"
+languages = "kotlin"
+holdout = true
+
+[[repository]]
+name = "dart-lang-http"
+url = "https://github.com/dart-lang/http"
+revision = "3dff6d3baae03f091b9ca615fc281d12fd4efbfd"
+license = "BSD-3-Clause"
+license_file = "LICENSE"
+languages = "dart"
+holdout = false
+
+[[repository]]
+name = "flutter-samples"
+url = "https://github.com/flutter/samples"
+revision = "6e54d9000b5d39be3e29c4938a248da570579347"
+license = "Apache-2.0"
+license_file = "LICENSE"
+languages = "dart"
+holdout = true
+
+[[repository]]
+name = "libuv-libuv"
+url = "https://github.com/libuv/libuv"
+revision = "5c835737a164b853ab290ba3aa33ae3a5be6e898"
+license = "MIT"
+license_file = "LICENSE"
+languages = "c"
+holdout = false
+
+[[repository]]
+name = "libexpat-libexpat"
+url = "https://github.com/libexpat/libexpat"
+revision = "fcdb953df4be9088f9e07ed513364329639e2a06"
+license = "MIT"
+license_file = "COPYING"
+languages = "c"
+holdout = true
+
+[[repository]]
+name = "fmtlib-fmt"
+url = "https://github.com/fmtlib/fmt"
+revision = "a2d597b3260d4073e9714aca7bc02bedce138701"
+license = "MIT"
+license_file = "LICENSE"
+languages = "cpp"
+holdout = false
+
+[[repository]]
+name = "gabime-spdlog"
+url = "https://github.com/gabime/spdlog"
+revision = "c8143c8df9ba3c3034be0e8f7b0a48409d1914d1"
+license = "MIT"
+license_file = "LICENSE"
+languages = "cpp"
+holdout = true
+
+[[repository]]
+name = "media-kit-media-kit"
+url = "https://github.com/media-kit/media-kit"
+revision = "16ea5564266ae7e6a53df62c6cff4ba69e9288d9"
+license = "MIT"
+license_file = "LICENSE"
+languages = "kotlin,dart,cpp"
+holdout = false
+
+[[repository]]
+name = "localsend-localsend"
+url = "https://github.com/localsend/localsend"
+revision = "0ec50e5829e8cdb3e8b53379b25edccbdb42f47d"
+license = "Apache-2.0"
+license_file = "LICENSE"
+languages = "kotlin,dart,c,cpp"
+holdout = false
+
+[[repository]]
+name = "simolus3-sqlite3.dart"
+url = "https://github.com/simolus3/sqlite3.dart"
+revision = "66f5cae9c23cb46b6471432651603f14f4455d62"
+license = "MIT"
+license_file = "LICENSE"
+languages = "kotlin,dart,c,cpp"
+holdout = true

@@ -2,6 +2,11 @@ name: test
 
 on:
   workflow_dispatch:
+    inputs:
+      language_samples:
+        description: Benchmark the experimental frontends on pinned public projects
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -22,7 +27,7 @@ permissions:
 # Same pin as flake.nix: 1.99.0, minimal profile, plus the components below.
 jobs:
   grammar-probe:
-    name: Grammar compatibility on ${{ matrix.target }}
+    name: Grammar and CLI compatibility on ${{ matrix.target }}
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
@@ -58,9 +63,10 @@ jobs:
           rustup toolchain install 1.99.0 --profile minimal --target ${{ matrix.target }}
           rustup default 1.99.0
 
-      - name: Test grammar compatibility against the production dependencies
+      - name: Test the grammars and packaged frontend behavior
         run: |
           cargo test --release --locked --target ${{ matrix.target }} --test grammar
+          python3 -B tests/languages/check.py target/${{ matrix.target }}/release/deslop
 
   check:
     name: fmt + clippy + test + deslop
@@ -97,12 +103,34 @@ jobs:
         run: cargo build --locked --target x86_64-unknown-linux-musl
 
       - name: Test
-        run: cargo test --release --locked
+        run: |
+          cargo test --release --locked
+          python3 -B benchmarks/test_languages.py
 
       - name: Verify slop corpus
         run: |
           cargo build --release --locked --bin deslop
           python3 -B tests/slop_corpus/check.py target/release/deslop tests/fixtures/slop_corpus --strict
+
+      - name: Replay the four experimental language examples
+        run: python3 -B tests/languages/check.py target/release/deslop
+
+      - name: Compare pinned language projects with their own HEAD
+        if: github.event_name == 'workflow_dispatch' && inputs.language_samples
+        env:
+          RAYON_NUM_THREADS: 4
+        run: |
+          samples="$RUNNER_TEMP/language-samples"
+          python3 -B benchmarks/languages.py fetch "$samples"
+          python3 -B benchmarks/languages.py check "$samples" target/release/deslop \
+            --rounds 3 --output "$RUNNER_TEMP/language-results.json"
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch' && inputs.language_samples
+        with:
+          name: language-results
+          path: ${{ runner.temp }}/language-results.json
+          if-no-files-found: error
 
       - name: Replay the README's example
         run: tests/fixtures/new_module_cycle/replay.sh target/release/deslop

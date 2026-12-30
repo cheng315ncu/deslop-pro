@@ -1,4 +1,5 @@
 target
+__pycache__/
 
 # Local code indexes and editor state
 /.codegraph/
