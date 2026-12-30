@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use rayon::prelude::*;
 use toml::Value;
 use tree_sitter::{Node, Parser};
 
@@ -77,16 +78,30 @@ pub(crate) fn discover(
     }
     let mut seen_directories = HashSet::new();
     directories.retain(|directory| seen_directories.insert(directory.clone()));
+    let mut packages = Vec::new();
     for directory in directories {
         let manifest = if directory == root {
             root_manifest.clone()
         } else {
             read_manifest(&directory)?
         };
-        let Some(spec) = package_spec(&directory, &manifest) else {
-            continue;
-        };
-        package_modules(layout, root, &spec, configuration);
+        if let Some(spec) = package_spec(&directory, &manifest) {
+            packages.push(spec);
+        }
+    }
+    // Discover independent packages in parallel. Collecting this indexed
+    // iterator keeps registration and all workspace IDs in manifest order.
+    let walks: Vec<_> = packages
+        .par_iter()
+        .map(|spec| walk_package(root, spec, configuration))
+        .collect();
+    let mut workspace_flags = HashMap::new();
+    for (spec, entries) in packages.iter().zip(walks) {
+        register_package(layout, spec, entries, &mut workspace_flags);
+    }
+    for (id, flags) in workspace_flags {
+        let node = layout.tree.node_mut(id);
+        node.test = flags.test_only(&node.name);
     }
     Ok(())
 }
@@ -404,13 +419,32 @@ fn slash_path(path: &Path) -> String {
         .join("/")
 }
 
-/// Register one package's modules and files.
-fn package_modules(
+/// The module depth is relative to a crate root. Each entry follows its parent.
+enum Entry {
+    Module {
+        depth: usize,
+        name: String,
+        normal: bool,
+        test: bool,
+    },
+    File {
+        depth: usize,
+        path: PathBuf,
+        relative: String,
+        is_test: bool,
+        benchmark: bool,
+    },
+}
+
+/// Assign workspace IDs only after discovery. Distinct Cargo packages can use
+/// the same library name and contribute to the same module.
+fn register_package(
     layout: &mut WorkspaceLayout,
-    root: &Path,
     spec: &PackageSpec,
-    configuration: &Configuration,
+    entries: Vec<Entry>,
+    workspace_flags: &mut HashMap<NodeId, BuildFlags>,
 ) {
+    let start = layout.files.len();
     let package = layout
         .tree
         .child(layout.tree.root(), NodeKind::Package, &spec.crate_name);
@@ -418,27 +452,102 @@ fn package_modules(
     layout
         .package_names
         .insert(spec.crate_name.clone(), package);
-    let features = cfg::enabled_features(&spec.manifest, configuration);
-    let context = CfgContext::new(configuration, features);
-    let mut walker = Walker {
-        layout,
-        root,
-        package,
-        context,
-        flags: HashMap::new(),
-        seen: HashSet::new(),
-        parser: parser(),
-    };
-    for target in &spec.roots {
-        let walked = walker.layout.files.len();
-        walker.walk_root(target);
-        if target.target == Target::Bench {
-            let files = &walker.layout.files[walked..];
-            let paths = files.iter().map(|file| file.rel_path.clone());
-            walker.layout.benchmarks.extend(paths);
+
+    let mut ancestors = vec![package];
+    let mut flags: HashMap<NodeId, BuildFlags> = HashMap::new();
+    for entry in entries {
+        match entry {
+            Entry::Module {
+                depth,
+                name,
+                normal,
+                test,
+            } => {
+                ancestors.truncate(depth);
+                let parent = ancestors[depth - 1];
+                let id = layout.tree.child(parent, NodeKind::Module, &name);
+                ancestors.push(id);
+                let built = flags.entry(id).or_default();
+                built.normal |= normal;
+                built.test |= test;
+            }
+            Entry::File {
+                depth,
+                path,
+                relative,
+                is_test,
+                benchmark,
+            } => {
+                let module_id = ancestors[depth];
+                if benchmark {
+                    layout.benchmarks.insert(relative.clone());
+                }
+                layout.file_to_module.insert(relative.clone(), module_id);
+                layout.files.push(DiscoveredFile {
+                    abs_path: path,
+                    rel_path: relative,
+                    module_id,
+                    package_id: package,
+                    language: Language::Rust,
+                    is_test,
+                });
+            }
         }
     }
-    walker.finish();
+    // A file belongs to one package, but a shared module is production code
+    // if any package builds it normally.
+    for file in &mut layout.files[start..] {
+        file.is_test |= layout.tree.ancestors(file.module_id).any(|id| {
+            flags
+                .get(&id)
+                .is_some_and(|built| built.test_only(&layout.tree.node(id).name))
+        });
+    }
+    for (id, built) in flags {
+        let shared = workspace_flags.entry(id).or_default();
+        shared.normal |= built.normal;
+        shared.test |= built.test;
+    }
+}
+
+#[derive(Default)]
+struct BuildFlags {
+    normal: bool,
+    test: bool,
+}
+
+impl BuildFlags {
+    fn test_only(&self, name: &str) -> bool {
+        is_test_module(name) || (self.test && !self.normal)
+    }
+}
+
+/// A declaration waiting for its turn in a depth-first walk. Only out-of-line
+/// modules introduce another file.
+struct Declaration {
+    byte: usize,
+    depth: usize,
+    name: String,
+    normal: bool,
+    test: bool,
+    file: Option<PathBuf>,
+    test_context: bool,
+}
+
+fn walk_package(root: &Path, spec: &PackageSpec, configuration: &Configuration) -> Vec<Entry> {
+    let features = cfg::enabled_features(&spec.manifest, configuration);
+    let mut walker = Walker {
+        root,
+        context: CfgContext::new(configuration, features),
+        seen: HashSet::new(),
+        parser: parser(),
+        entries: Vec::new(),
+        pending: Vec::new(),
+    };
+    for target in &spec.roots {
+        walker.walk_root(target);
+    }
+    walker.entries
 }
 
 fn parser() -> Parser {
@@ -449,43 +558,46 @@ fn parser() -> Parser {
     parser
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-struct BuildFlags {
-    normal: bool,
-    test: bool,
+struct Scope<'tree> {
+    node: Node<'tree>,
+    directory: PathBuf,
+    base: PathBuf,
+    depth: usize,
+    test_context: bool,
 }
 
 struct Walker<'a> {
-    layout: &'a mut WorkspaceLayout,
     root: &'a Path,
-    package: NodeId,
     context: CfgContext,
-    flags: HashMap<NodeId, BuildFlags>,
     seen: HashSet<PathBuf>,
     parser: Parser,
+    entries: Vec<Entry>,
+    pending: Vec<Declaration>,
 }
 
 impl Walker<'_> {
     fn walk_root(&mut self, target: &Root) {
-        let base = target.path.parent().unwrap_or(self.root).to_path_buf();
-        let scope = module_directory(&target.path, true);
+        let benchmark = target.target == Target::Bench;
         self.walk_file(
             target.path.clone(),
-            self.package,
-            scope,
-            base,
+            0,
             target.target != Target::Normal,
+            benchmark,
         );
+        while let Some(decl) = self.pending.pop() {
+            self.entries.push(Entry::Module {
+                depth: decl.depth,
+                name: decl.name,
+                normal: decl.normal,
+                test: decl.test,
+            });
+            if let Some(path) = decl.file {
+                self.walk_file(path, decl.depth, decl.test_context, benchmark);
+            }
+        }
     }
 
-    fn walk_file(
-        &mut self,
-        path: PathBuf,
-        module: NodeId,
-        scope: PathBuf,
-        base: PathBuf,
-        test_context: bool,
-    ) {
+    fn walk_file(&mut self, path: PathBuf, depth: usize, test_context: bool, benchmark: bool) {
         let Some(relative) = self.relative(&path) else {
             return;
         };
@@ -500,73 +612,80 @@ impl Walker<'_> {
             return;
         };
         let inner_attrs = cfg::inner_attributes_of(tree.root_node(), source.as_bytes());
-        let inner_cfg = cfg::of_attrs(&inner_attrs, &self.context);
-        if !inner_cfg.built() {
+        if !cfg::of_attrs(&inner_attrs, &self.context).built() {
             return;
         }
         let test_context = test_context || cfg::implies_test_attrs(&inner_attrs);
-        self.layout.file_to_module.insert(relative.clone(), module);
-        self.layout.files.push(DiscoveredFile {
-            abs_path: path.clone(),
-            rel_path: relative.clone(),
-            module_id: module,
-            package_id: self.package,
-            language: Language::Rust,
+        let directory = module_directory(&path, depth == 0);
+        let base = path.parent().unwrap_or(self.root).to_path_buf();
+        self.entries.push(Entry::File {
+            depth,
+            path,
+            relative,
             is_test: test_context,
+            benchmark,
         });
-        self.walk_scope(tree.root_node(), module, scope, base, test_context, &source);
+
+        self.queue_modules(
+            Scope {
+                node: tree.root_node(),
+                directory,
+                base,
+                depth,
+                test_context,
+            },
+            &source,
+        );
     }
 
-    fn walk_scope(
-        &mut self,
-        node: Node<'_>,
-        module: NodeId,
-        directory: PathBuf,
-        base: PathBuf,
-        test_context: bool,
-        source: &str,
-    ) {
-        let mut cursor = node.walk();
-        for child in node.named_children(&mut cursor) {
-            if child.kind() != "mod_item" {
-                continue;
-            }
-            let attributes = cfg::attributes_of(child, source.as_bytes());
-            let cfg = cfg::of_attrs(&attributes, &self.context);
-            if !cfg.built() {
-                continue;
-            }
-            let Some(name) = child
-                .child_by_field_name("name")
-                .and_then(|name| name.utf8_text(source.as_bytes()).ok())
-            else {
-                continue;
-            };
-            let only_for_tests = cfg::implies_test_attrs(&attributes);
-            let built_normal = cfg.built() && !only_for_tests && !test_context;
-            let built_test = cfg.test;
-            match child.child_by_field_name("body") {
-                Some(body) => {
+    // Process inline scopes before dropping this tree. A long path chain
+    // keeps only pending declarations when the next file is parsed.
+    fn queue_modules(&mut self, scope: Scope<'_>, source: &str) {
+        let start = self.pending.len();
+        let mut scopes = vec![scope];
+        while let Some(Scope {
+            node,
+            directory,
+            base,
+            depth,
+            test_context,
+        }) = scopes.pop()
+        {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if child.kind() != "mod_item" {
+                    continue;
+                }
+                let attributes = cfg::attributes_of(child, source.as_bytes());
+                let cfg = cfg::of_attrs(&attributes, &self.context);
+                if !cfg.built() {
+                    continue;
+                }
+                let Some(name) = child
+                    .child_by_field_name("name")
+                    .and_then(|name| name.utf8_text(source.as_bytes()).ok())
+                else {
+                    continue;
+                };
+                let mut only_test = cfg::implies_test_attrs(&attributes);
+                let mut test = cfg.test;
+                let file = if let Some(body) = child.child_by_field_name("body") {
                     let inner_attrs = cfg::inner_attributes_of(body, source.as_bytes());
-                    let inner_cfg = cfg::of_attrs(&inner_attrs, &self.context);
-                    if !inner_cfg.built() {
+                    let inner = cfg::of_attrs(&inner_attrs, &self.context);
+                    if !inner.built() {
                         continue;
                     }
-                    let inner_test = only_for_tests || cfg::implies_test_attrs(&inner_attrs);
-                    let built_normal = cfg.built() && !inner_test && !test_context;
-                    let built_test = cfg.test && inner_cfg.test;
-                    let inner = self.layout.tree.child(module, NodeKind::Module, name);
-                    self.record(inner, built_normal, built_test);
-                    self.walk_scope(
-                        body,
-                        inner,
-                        directory.join(name),
-                        base.join(name),
-                        test_context || inner_test,
-                        source,
-                    );
-                }
-                None => {
+                    only_test |= cfg::implies_test_attrs(&inner_attrs);
+                    test &= inner.test;
+                    scopes.push(Scope {
+                        node: body,
+                        directory: directory.join(name),
+                        base: base.join(name),
+                        depth: depth + 1,
+                        test_context: test_context || only_test,
+                    });
+                    None
+                } else {
                     let candidate = cfg::path_of(&attributes, &self.context)
                         .map(|path| base.join(path))
                         .or_else(|| {
@@ -580,38 +699,22 @@ impl Walker<'_> {
                     let Some(candidate) = candidate.filter(|candidate| candidate.is_file()) else {
                         continue;
                     };
-                    let inner = self.layout.tree.child(module, NodeKind::Module, name);
-                    self.record(inner, built_normal, built_test);
-                    let scope = module_directory(&candidate, false);
-                    let file_base = candidate.parent().unwrap_or(&base).to_path_buf();
-                    self.walk_file(candidate, inner, scope, file_base, test_context);
-                }
+                    Some(candidate)
+                };
+                self.pending.push(Declaration {
+                    byte: child.start_byte(),
+                    depth: depth + 1,
+                    name: name.to_owned(),
+                    normal: !only_test && !test_context,
+                    test,
+                    file,
+                    test_context,
+                });
             }
         }
-    }
-
-    fn record(&mut self, module: NodeId, normal: bool, test: bool) {
-        let flags = self.flags.entry(module).or_default();
-        flags.normal |= normal;
-        flags.test |= test;
-    }
-
-    fn finish(&mut self) {
-        let flags: Vec<(NodeId, BuildFlags)> =
-            self.flags.iter().map(|(&id, &flags)| (id, flags)).collect();
-        for (id, flags) in flags {
-            let node = self.layout.tree.node(id);
-            if node.kind != NodeKind::Module {
-                continue;
-            }
-            let test = is_test_module(&node.name) || (flags.test && !flags.normal);
-            self.layout.tree.node_mut(id).test = test;
-        }
-        for file in &mut self.layout.files {
-            if file.package_id == self.package {
-                file.is_test |= self.layout.tree.is_test(file.module_id);
-            }
-        }
+        // Pop in source order. Keep parents first even for recovered nodes
+        // starting at the same byte.
+        self.pending[start..].sort_by_key(|decl| std::cmp::Reverse((decl.byte, decl.depth)));
     }
 
     fn relative(&self, path: &Path) -> Option<String> {
@@ -784,6 +887,172 @@ fn a_virtual_workspace_expands_members_and_their_excludes() {
     assert!(layout.package_names.contains_key("core-lib"));
     assert!(layout.package_names.contains_key("app"));
     assert!(!layout.package_names.contains_key("old"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn long_path_chains_are_walked_without_recursion() {
+    let root = test_workspace("deep-modules");
+    write(
+        &root,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"chain\", \"other\"]\n",
+    );
+    for package in ["chain", "other"] {
+        write(
+            &root,
+            &format!("{package}/Cargo.toml"),
+            &format!("[package]\nname = \"{package}\"\n"),
+        );
+    }
+    write(&root, "other/src/lib.rs", "pub fn run() {}\n");
+    let mut path = "chain/src/lib.rs".to_owned();
+    let depth = 2100;
+    for n in 0..depth {
+        write(
+            &root,
+            &path,
+            &format!("#[path = \"file{n}.rs\"] mod next;\n"),
+        );
+        path = format!("chain/src/file{n}.rs");
+    }
+    write(&root, &path, "#[path = \"lib.rs\"] mod back;\n");
+    let layout = discover_in(&root);
+    assert_eq!(layout.files.len(), depth + 2);
+    let leaf = layout.file_to_module[&path];
+    assert_eq!(layout.tree.ancestors(leaf).count(), depth + 2);
+    assert_eq!(layout.files.last().unwrap().rel_path, "other/src/lib.rs");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn shared_library_names_keep_per_package_test_files_separate() {
+    let root = test_workspace("shared-library-names");
+    for package in ["alpha", "beta"] {
+        write(
+            &root,
+            &format!("{package}/Cargo.toml"),
+            &format!("[package]\nname=\"{package}\"\n[lib]\nname=\"shared\"\n"),
+        );
+        write(&root, &format!("{package}/src/api.rs"), "pub fn run() {}\n");
+    }
+    write(&root, "alpha/src/lib.rs", "pub mod api;\n");
+    write(&root, "beta/src/lib.rs", "#[cfg(test)] mod api;\n");
+    for members in ["\"alpha\", \"beta\"", "\"beta\", \"alpha\""] {
+        write(
+            &root,
+            "Cargo.toml",
+            &format!("[workspace]\nmembers = [{members}]\n"),
+        );
+        let layout = discover_in(&root);
+        let api = layout.file_to_module["alpha/src/api.rs"];
+        assert_eq!(api, layout.file_to_module["beta/src/api.rs"]);
+        assert!(!layout.tree.is_test(api));
+        let test_file = |path: &str| {
+            layout
+                .files
+                .iter()
+                .find(|file| file.rel_path == path)
+                .unwrap()
+                .is_test
+        };
+        assert!(!test_file("alpha/src/api.rs"));
+        assert!(test_file("beta/src/api.rs"));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn package_walks_preserve_manifest_order_test_flags_and_file_ownership() {
+    let root = test_workspace("package-order");
+    write(
+        &root,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"second\", \"first\"]\n",
+    );
+    write(
+        &root,
+        "second/Cargo.toml",
+        "[package]\nname = \"tool-box\"\n",
+    );
+    write(
+        &root,
+        "second/src/lib.rs",
+        "mod api { pub mod nested {} }\n",
+    );
+    write(&root, "second/benches/speed.rs", "mod helper;\n");
+    write(&root, "second/benches/helper/mod.rs", "fn run() {}\n");
+    write(
+        &root,
+        "first/Cargo.toml",
+        "[package]\nname = \"service\"\n[lib]\nname = \"engine\"\n",
+    );
+    write(
+        &root,
+        "first/src/lib.rs",
+        "#[cfg(test)] mod checks;\n#[path = \"moved.rs\"] mod api;\n",
+    );
+    write(&root, "first/src/moved.rs", "pub fn run() {}\n");
+    write(&root, "first/src/checks.rs", "mod nested;\n");
+    write(&root, "first/src/checks/nested.rs", "fn test() {}\n");
+
+    let scan = |threads| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap()
+            .install(|| discover_in(&root))
+    };
+    let compare = || {
+        let serial = scan(1);
+        let parallel = scan(4);
+        assert_eq!(files(&parallel), files(&serial));
+        assert_eq!(modules(&parallel), modules(&serial));
+        assert_eq!(parallel.file_to_module, serial.file_to_module);
+        assert_eq!(parallel.package_names, serial.package_names);
+        assert_eq!(parallel.benchmarks, serial.benchmarks);
+        for (a, b) in parallel.files.iter().zip(&serial.files) {
+            assert_eq!(
+                (a.module_id, a.package_id, a.is_test),
+                (b.module_id, b.package_id, b.is_test)
+            );
+            assert_eq!(
+                parallel.tree.is_test(a.module_id),
+                serial.tree.is_test(b.module_id)
+            );
+        }
+        parallel
+    };
+    let layout = compare();
+    assert_eq!(layout.files[0].rel_path, "second/src/lib.rs");
+    assert_eq!(
+        layout.package_names["service"],
+        layout.package_names["engine"]
+    );
+    assert!(layout.benchmarks.contains("second/benches/helper/mod.rs"));
+    assert!(
+        layout
+            .tree
+            .is_test(layout.file_to_module["first/src/checks/nested.rs"])
+    );
+    assert_eq!(
+        layout
+            .tree
+            .display(layout.file_to_module["first/src/moved.rs"]),
+        "engine::api"
+    );
+
+    // Crate aliases can coincide even when Cargo package names are distinct.
+    write(
+        &root,
+        "first/Cargo.toml",
+        "[package]\nname = \"service\"\n[lib]\nname = \"tool_box\"\n",
+    );
+    let shared = compare();
+    assert_eq!(
+        shared.package_names["service"],
+        shared.package_names["tool-box"]
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
