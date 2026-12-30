@@ -25,13 +25,11 @@ gating a change.
 
 ## Candidate grammars
 
-Kotlin, C++, C and Dart have parser tests only. None is selectable with
-`--lang` yet. The standalone [probe crate](../tests/grammar_probe/Cargo.toml)
-pins the same Tree-sitter runtime as the CLI. Its grammar dependencies stay
-out of the shipped binary. Run from the repository root.
+The [grammar tests](../tests/grammar.rs) check Kotlin, C++, C and Dart with
+the same Tree-sitter dependencies and lockfile as the CLI.
 
 ```sh
-cargo test --manifest-path tests/grammar_probe/Cargo.toml --locked
+cargo test --release --locked --test grammar
 ```
 
 After the first dependency fetch, add `--offline` to repeat locally. The suite

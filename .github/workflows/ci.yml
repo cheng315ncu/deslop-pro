@@ -58,8 +58,9 @@ jobs:
           rustup toolchain install 1.99.0 --profile minimal --target ${{ matrix.target }}
           rustup default 1.99.0
 
-      - name: Test candidate grammars independently of the production binary
-        run: cargo test --locked --manifest-path tests/grammar_probe/Cargo.toml --target ${{ matrix.target }}
+      - name: Test grammar compatibility against the production dependencies
+        run: |
+          cargo test --release --locked --target ${{ matrix.target }} --test grammar
 
   check:
     name: fmt + clippy + test + deslop

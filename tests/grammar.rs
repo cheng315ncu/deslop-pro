@@ -1,4 +1,4 @@
-//! Standalone probe crate validating pinned Tree-sitter grammars for C, C++, Dart, and Kotlin.
+//! Verify the grammar ABI, queries and recovery using the same dependency graph as the CLI.
 
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{Language, Parser, Query, QueryCursor, QueryError, Tree};
