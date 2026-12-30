@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  DESLOP_VERSION: 0.2.0
+  DESLOP_VERSION: 0.2.1
   # The one rule to start with. See docs/rules in deslop-pro.
   DESLOP_RULE: module-cycle
   # Report only. Change it to "true" to fail pull requests that add a finding.

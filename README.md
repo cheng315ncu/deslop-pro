@@ -54,7 +54,7 @@ Once a GitHub release is published, download a prebuilt Linux or Apple Silicon b
 curl -fsSL https://raw.githubusercontent.com/cheng315ncu/deslop-pro/main/install.sh | sh
 ```
 
-It installs to `~/.local/bin`. Set `DESLOP_VERSION=0.2.0` to pin a version and `DESLOP_INSTALL_DIR` to choose another directory. To uninstall, delete the `deslop` file.
+It installs to `~/.local/bin`. Set `DESLOP_VERSION=0.2.1` to pin a version and `DESLOP_INSTALL_DIR` to choose another directory. To uninstall, delete the `deslop` file.
 
 Supports Rust, TypeScript, JavaScript, Go and Python. More languages are welcome as long as they have a [`tree-sitter`](https://tree-sitter.github.io/tree-sitter/) grammar.
 
