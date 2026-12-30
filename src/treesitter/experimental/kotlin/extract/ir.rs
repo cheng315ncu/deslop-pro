@@ -227,21 +227,13 @@ pub(super) struct Scope {
 }
 
 pub(in super::super) fn flatten_expr_segments(expr: &ExprRef, out: &mut Vec<String>) -> bool {
-    match expr {
-        ExprRef::Name(n) => {
-            out.push(n.clone());
-            true
-        }
-        ExprRef::Member { receiver, name } => {
-            if flatten_expr_segments(receiver, out) {
-                out.push(name.clone());
-                true
-            } else {
-                false
-            }
-        }
-        _ => false,
-    }
+    let segment = match expr {
+        ExprRef::Name(name) => name,
+        ExprRef::Member { receiver, name } if flatten_expr_segments(receiver, out) => name,
+        _ => return false,
+    };
+    out.push(segment.clone());
+    true
 }
 
 pub(super) fn simple_type(name: &str) -> RawType {
