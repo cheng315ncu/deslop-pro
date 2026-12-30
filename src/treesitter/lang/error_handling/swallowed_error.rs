@@ -23,6 +23,7 @@ pub(super) fn scan(
     }
     let nodes = descendants(root);
     let found = match language {
+        Language::Kotlin | Language::Dart | Language::C | Language::Cpp => Vec::new(),
         Language::Go => go::find(&nodes, source),
         Language::Rust => rust::find(&nodes, source),
         Language::Python | Language::TypeScript => handlers(&nodes, source, language),

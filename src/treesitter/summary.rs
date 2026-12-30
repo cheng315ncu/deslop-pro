@@ -51,6 +51,7 @@ pub struct FileSummary {
     /// Local declarations exported under another name: `(local_name, exported_name)`.
     pub export_aliases: Vec<(String, String)>,
     pub decls: Vec<ItemDecl>,
+    pub lookups: Option<crate::model::Lookups>,
     pub boolean_signatures: Vec<(ModuleScope, crate::model::BooleanSignature)>,
     pub parrot_comments: Vec<(ModuleScope, crate::model::ParrotComment)>,
     pub structural_bodies: Vec<(ModuleScope, crate::model::StructuralBody)>,
@@ -462,6 +463,8 @@ pub enum AccessMode {
 
 #[derive(Debug, Clone)]
 pub enum RawRefKind {
+    /// A workspace frontend already selected one unambiguous declaration.
+    Bound { file: usize, decl: LocalDeclId },
     /// Path or identifier reference: `Queue`, `Queue::new`, `crate::a::foo`, `helper`.
     Path(Vec<String>),
     /// Member/field/method access: `q.items`, `q.push(...)`, `self.inner`.

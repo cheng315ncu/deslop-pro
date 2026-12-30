@@ -134,6 +134,10 @@ impl Resolver {
             env,
         };
         match &raw.kind {
+            RawRefKind::Bound { file, decl } => {
+                let item = *self.files[*file].decls.get(decl)?;
+                Some((item, self.field_copies(item, raw.access)))
+            }
             RawRefKind::Path(segments) => {
                 let first = segments.first()?;
                 if segments.len() == 1 {

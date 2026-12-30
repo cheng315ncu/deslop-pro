@@ -494,6 +494,7 @@ fn python_assertion(name: &str) -> bool {
 
 fn local_operation(name: &str, language: Language) -> bool {
     match language {
+        Language::Kotlin | Language::Dart | Language::C | Language::Cpp => false,
         Language::Rust => matches!(
             name,
             "len" | "is_empty" | "unwrap" | "expect" | "Some" | "Ok" | "Err" | "Vec" | "String"

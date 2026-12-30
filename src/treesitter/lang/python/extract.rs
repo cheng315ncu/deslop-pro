@@ -86,6 +86,7 @@ fn empty_summary(file: &DiscoveredFile, lines: usize) -> FileSummary {
         imports: Vec::new(),
         export_aliases: Vec::new(),
         decls: Vec::new(),
+        lookups: None,
         boolean_signatures: Vec::new(),
         parrot_comments: Vec::new(),
         structural_bodies: Vec::new(),

@@ -393,7 +393,11 @@ impl Resolver {
                                             self.tree.package_of(site.from) == field_package
                                         }
                                         crate::model::Language::TypeScript
-                                        | crate::model::Language::Python => true,
+                                        | crate::model::Language::Python
+                                        | crate::model::Language::Kotlin
+                                        | crate::model::Language::Dart
+                                        | crate::model::Language::C
+                                        | crate::model::Language::Cpp => true,
                                     }
                             })
                         });
@@ -505,9 +509,11 @@ const HANDED_OUT: [(&str, &str); 15] = [
 fn is_reference_field(language: crate::model::Language, ty: &TypeExpr) -> bool {
     match language {
         crate::model::Language::Rust => false,
-        crate::model::Language::TypeScript | crate::model::Language::Python => {
-            !super::local_types::is_plain_data(ty)
-        }
+        crate::model::Language::C | crate::model::Language::Cpp => ty.is_mut_ref,
+        crate::model::Language::TypeScript
+        | crate::model::Language::Python
+        | crate::model::Language::Kotlin
+        | crate::model::Language::Dart => !super::local_types::is_plain_data(ty),
         crate::model::Language::Go => {
             ty.is_mut_ref
                 || matches!(

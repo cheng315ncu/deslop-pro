@@ -1,5 +1,4 @@
-//! Architectural linter for Rust, TypeScript/JavaScript, Go, and Python
-//! workspaces: enforces deep modules and narrow interfaces.
+//! Architectural linter for multi-language workspaces.
 
 #[cfg(target_env = "musl")]
 #[global_allocator]
@@ -60,6 +59,7 @@ struct Options {
     /// The rules to run; every one, if empty.
     rules: Vec<Lint>,
     format: OutputFormat,
+    list_files: bool,
     /// The languages to read; every one the workspace has, if empty.
     languages: Vec<Language>,
     configuration: Configuration,
@@ -74,7 +74,16 @@ fn usage() -> String {
         .join("|");
     let aliases = Language::ALL
         .iter()
-        .map(|lang| format!("{} ({})", lang.name(), lang.aliases().join(", ")))
+        .map(|lang| {
+            let mut label = lang.name().to_owned();
+            if !lang.aliases().is_empty() {
+                label.push_str(&format!(" ({})", lang.aliases().join(", ")));
+            }
+            if lang.experimental() {
+                label.push_str(" [experimental]");
+            }
+            label
+        })
         .collect::<Vec<_>>()
         .join("\n                               ");
     format!(
@@ -83,9 +92,13 @@ usage: {TOOL} [crate_or_mod] [--base <revision>] [--rule <rule>]
        [--allow <path>] [--update-allow <path>]
        [--lang <{languages}>] [--target <triple>]
        [-F, --features <features>] [--all-features] [--no-default-features]
-       [--json | --sarif]
+       [--list-files] [--json | --sarif]
 
-Runs the lints on the Rust, TypeScript/JavaScript, Go and Python workspace:
+By default scans Rust, TypeScript/JavaScript, Go and Python.
+Experimental languages require --lang and support module-cycle, long-file,
+wide-directory and boolean-trap.
+
+Rules:
 {lints}
 
 options:
@@ -99,7 +112,8 @@ options:
                                the chosen crate, rules and languages stay
   --lang <lang>                limit the scan to the selected languages (repeatable)
                                {aliases}
-  --json                       write diagnostics as JSON to stdout
+  --list-files                 list selected source files and exit (supports --json)
+  --json                       write diagnostics or the file list as JSON to stdout
   --sarif                      write diagnostics as SARIF 2.1.0 to stdout
   -V, --version                print the version and exit
   -h, --help                   print this help and exit
@@ -134,7 +148,7 @@ fn lint_names() -> String {
 }
 
 /// The flags, and whether each takes a value. `-F` is `--features`.
-const FLAGS: [(&str, bool); 11] = [
+const FLAGS: [(&str, bool); 12] = [
     ("--base", true),
     ("--rule", true),
     ("--allow", true),
@@ -144,6 +158,7 @@ const FLAGS: [(&str, bool); 11] = [
     ("--features", true),
     ("--all-features", false),
     ("--no-default-features", false),
+    ("--list-files", false),
     ("--json", false),
     ("--sarif", false),
 ];
@@ -160,6 +175,7 @@ fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
         base: None,
         rules: Vec::new(),
         format: OutputFormat::Text,
+        list_files: false,
         languages: Vec::new(),
         configuration: Configuration::default(),
     };
@@ -229,7 +245,12 @@ fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
                 for name in value.split(',').filter(|name| !name.is_empty()) {
                     let language = Language::parse(name).ok_or_else(|| {
                         format!(
-                            "'{name}' is not a language: use 'rust', 'typescript', 'go' or 'python'"
+                            "'{name}' is not a language: use {}",
+                            Language::ALL
+                                .iter()
+                                .map(|lang| lang.name())
+                                .collect::<Vec<_>>()
+                                .join(", ")
                         )
                     })?;
                     if !options.languages.contains(&language) {
@@ -241,6 +262,7 @@ fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
             "--features" => configuration.features(value),
             "--all-features" => configuration.all_features(),
             "--no-default-features" => configuration.no_default_features(),
+            "--list-files" => options.list_files = true,
             "--json" => {
                 if options.format == OutputFormat::Sarif {
                     return Err("'--json' and '--sarif' cannot be given together".to_owned());
@@ -255,6 +277,15 @@ fn parse_arguments(arguments: &[String]) -> Result<Options, String> {
             }
             _ => unreachable!("{flag} has no meaning"),
         }
+    }
+    if options.list_files
+        && let Some(flag) = ["--base", "--allow", "--update-allow", "--sarif"]
+            .into_iter()
+            .find(|flag| given.contains(flag))
+    {
+        return Err(format!(
+            "'--list-files' and '{flag}' cannot be given together"
+        ));
     }
     if options.allow.is_some() && options.update_allow.is_some() {
         return Err("'--allow' and '--update-allow' cannot be given together".to_owned());
@@ -326,11 +357,17 @@ fn main() -> ExitCode {
 fn run(options: Options) -> Result<bool, Error> {
     let directory = std::env::current_dir()
         .map_err(|e| Error::new(format!("cannot read current directory: {e}")))?;
-    let root = treesitter::workspace_root(&directory);
+    let root = treesitter::workspace_root(&directory, &options.languages);
     let model = treesitter::build(&root, &options.configuration, &options.languages)?;
     let scope = options.scope.as_deref();
-    let selection = Selection::new(&model, scope, &options.rules, &options.languages)?;
+    let selection =
+        Selection::new(&model, scope, &options.rules, &options.languages)?.at_root(&root);
 
+    selection.report_coverage()?;
+    if options.list_files {
+        selection.list_files(options.format == OutputFormat::Json);
+        return Ok(true);
+    }
     if let Some(path) = &options.update_allow {
         update_allow(path, &selection)?;
         return Ok(true);

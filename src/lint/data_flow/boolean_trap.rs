@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::{Diagnostic, HELD_IN_MIND, Lint, Location, Picture, in_scope};
-use crate::model::{Model, NodeId};
+use crate::model::{Language, Model, NodeId};
 
 pub(super) fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
@@ -23,7 +23,15 @@ pub(super) fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
                 continue;
             };
             let name = &signature.name;
-            let mut key = format!("{}::{name}", model.tree.display(*owner));
+            // Internal-linkage functions can share a name even in one directory.
+            // Keep the key stable when only one of C or C++ is selected.
+            let module = model.tree.display(*owner);
+            let mut key = if matches!(file.language, Language::C | Language::Cpp) {
+                let filename = file.path.rsplit('/').next().unwrap_or(&file.path);
+                format!("{module}::{filename}::{name}")
+            } else {
+                format!("{module}::{name}")
+            };
             let occurrence = occurrences.entry(key.clone()).or_insert(0);
             *occurrence += 1;
             if *occurrence > 1 {

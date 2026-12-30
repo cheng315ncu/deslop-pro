@@ -75,11 +75,9 @@ impl Comparison {
         checkout.link_dependencies(request.root, &directories(&head_side))?;
 
         // Without a workspace there yet, all that the head has is new.
-        let base = if treesitter::is_workspace(&checkout.root, request.languages) {
-            treesitter::build(&checkout.root, request.configuration, request.languages)?
-        } else {
-            Model::default()
-        };
+        let base =
+            treesitter::build_if_present(&checkout.root, request.configuration, request.languages)?
+                .unwrap_or_default();
         let base_selection = Selection::new(&base, None, request.rules, request.languages)?;
         let found = base_selection.check_everywhere();
         let dependencies = lint::dependencies(&base);

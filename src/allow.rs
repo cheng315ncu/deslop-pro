@@ -165,7 +165,7 @@ impl AllowList {
         self.entries
             .iter()
             .filter(|(lint, key)| {
-                selection.holds(*lint, key) && !is_needed(&needed, diagnostics, *lint, key)
+                !is_needed(&needed, diagnostics, *lint, key) && selection.holds(*lint, key)
             })
             .count()
     }

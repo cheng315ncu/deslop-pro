@@ -98,6 +98,15 @@ impl Lint {
         Lint::TrampData,
     ];
 
+    /// Only enable rules backed by facts a frontend actually extracts.
+    pub fn supports(self, language: Language) -> bool {
+        !language.experimental()
+            || matches!(
+                self,
+                Self::ModuleCycle | Self::LongFile | Self::WideDirectory | Self::BooleanTrap
+            )
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Lint::ModuleCycle => "module-cycle",
@@ -210,26 +219,28 @@ pub struct Step {
 
 /// Every lint over `model`, optionally only where `scope`, a crate or module, is concerned.
 pub fn check(model: &Model, scope: Option<NodeId>) -> Vec<Diagnostic> {
-    let graph = Graph::new(model);
     let mut diagnostics = cycles::check(model, scope);
-    diagnostics.extend(tangles::check(model, &graph, scope));
-    diagnostics.extend(leaks::check(model, &graph, scope));
-    diagnostics.extend(shallow::check(model, &graph, scope));
     diagnostics.extend(layout::check(model, scope));
-    diagnostics.extend(clocks::check(model, scope));
-    diagnostics.extend(pass_through_chain::check(model, scope));
     diagnostics.extend(boolean_trap::check(model, scope));
-    let (drawers, junk_drawer_diagnostics) = junk_drawer::check(model, &graph, scope);
-    diagnostics.extend(feature_envy::check(model, scope, &drawers));
-    diagnostics.extend(hollow_test::check(model, scope));
-    diagnostics.extend(junk_drawer_diagnostics);
-    diagnostics.extend(parrot_comment::check(model, scope));
-    diagnostics.extend(silent_fallback::check(model, scope));
-    diagnostics.extend(speculative_abstraction::check(model, scope));
-    diagnostics.extend(structural_clone::check(model, scope));
-    diagnostics.extend(swallowed_error::check(model, scope));
-    diagnostics.extend(thin_wrapper::check(model, scope));
-    diagnostics.extend(tramp_data::check(model, scope));
+    if model.files.iter().any(|file| !file.language.experimental()) {
+        let graph = Graph::new(model);
+        diagnostics.extend(tangles::check(model, &graph, scope));
+        diagnostics.extend(leaks::check(model, &graph, scope));
+        diagnostics.extend(shallow::check(model, &graph, scope));
+        diagnostics.extend(clocks::check(model, scope));
+        diagnostics.extend(pass_through_chain::check(model, scope));
+        let (drawers, junk_drawer_diagnostics) = junk_drawer::check(model, &graph, scope);
+        diagnostics.extend(feature_envy::check(model, scope, &drawers));
+        diagnostics.extend(hollow_test::check(model, scope));
+        diagnostics.extend(junk_drawer_diagnostics);
+        diagnostics.extend(parrot_comment::check(model, scope));
+        diagnostics.extend(silent_fallback::check(model, scope));
+        diagnostics.extend(speculative_abstraction::check(model, scope));
+        diagnostics.extend(structural_clone::check(model, scope));
+        diagnostics.extend(swallowed_error::check(model, scope));
+        diagnostics.extend(thin_wrapper::check(model, scope));
+        diagnostics.extend(tramp_data::check(model, scope));
+    }
     diagnostics.sort_by(|a, b| (a.lint, &a.key, &a.location).cmp(&(b.lint, &b.key, &b.location)));
     diagnostics
 }

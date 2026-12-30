@@ -62,7 +62,7 @@ fn member_refs(summary: &FileSummary) -> Vec<(&str, bool, AccessMode)> {
                         if matches!(**base, ReceiverExpr::SelfValue)),
                 reference.access,
             )),
-            RawRefKind::Path(_) => None,
+            RawRefKind::Bound { .. } | RawRefKind::Path(_) => None,
         })
         .collect()
 }
@@ -303,7 +303,7 @@ func (q *Queue) Plain() { _ = q.head }
                 ReceiverExpr::FieldChain { base, .. } => matches!(**base, ReceiverExpr::SelfValue),
                 other => panic!("a receiver that is no self: {other:?}"),
             },
-            RawRefKind::Path(_) => true,
+            RawRefKind::Bound { .. } | RawRefKind::Path(_) => true,
         }),
         "`q` reads as the receiver everywhere in a method"
     );

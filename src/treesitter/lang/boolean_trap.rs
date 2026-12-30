@@ -36,6 +36,7 @@ pub(super) fn collect(
 
 fn function(node: Node<'_>, language: Language) -> bool {
     match language {
+        Language::Kotlin | Language::Dart | Language::C | Language::Cpp => false,
         Language::Rust => matches!(node.kind(), "function_item" | "function_signature_item"),
         Language::Go => matches!(node.kind(), "function_declaration" | "method_declaration"),
         Language::Python => node.kind() == "function_definition",
@@ -142,6 +143,7 @@ fn counts(
             keyword_only = true;
         }
         let count = match language {
+            Language::Kotlin | Language::Dart | Language::C | Language::Cpp => 0,
             Language::Rust => usize::from(matches!(kind, "parameter" | "variadic_parameter")),
             Language::Go
                 if matches!(

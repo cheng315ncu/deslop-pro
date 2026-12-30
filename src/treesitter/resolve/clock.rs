@@ -106,6 +106,7 @@ pub(super) struct Found {
 pub(super) fn found(summary: &FileSummary, raw: &RawRef, holder: Option<ItemId>) -> Option<Found> {
     let table = keeping_time(summary.language);
     let name = match &raw.kind {
+        RawRefKind::Bound { .. } => return None,
         RawRefKind::Path(segments) => segments.last()?,
         RawRefKind::MemberAccess { member, .. } => member,
     };
@@ -197,6 +198,7 @@ fn keeping_time(language: Language) -> &'static [(&'static str, Clock)] {
         Language::Go => GO,
         Language::Python => PYTHON,
         Language::TypeScript => TYPESCRIPT,
+        Language::Kotlin | Language::Dart | Language::C | Language::Cpp => &[],
     }
 }
 
@@ -208,6 +210,7 @@ fn parts(name: &str) -> impl Iterator<Item = &str> {
 /// The path a reference is written as: `thread::sleep`, `time.Sleep`.
 fn written(kind: &RawRefKind) -> Option<Vec<&str>> {
     match kind {
+        RawRefKind::Bound { .. } => None,
         RawRefKind::Path(segments) => Some(segments.iter().map(String::as_str).collect()),
         RawRefKind::MemberAccess {
             receiver, member, ..

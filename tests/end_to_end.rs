@@ -1282,3 +1282,6 @@ fn clock_and_boolean_trap_coexist_in_cli_and_sarif() {
 
 include!("end_to_end/candidate_rules.rs");
 include!("end_to_end/comparison.rs");
+
+#[path = "end_to_end/languages.rs"]
+mod languages;

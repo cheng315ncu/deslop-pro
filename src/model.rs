@@ -14,6 +14,10 @@ pub enum Language {
     TypeScript,
     Go,
     Python,
+    Kotlin,
+    Dart,
+    C,
+    Cpp,
 }
 
 impl Language {
@@ -22,7 +26,12 @@ impl Language {
         Language::TypeScript,
         Language::Go,
         Language::Python,
+        Language::Kotlin,
     ];
+
+    pub fn experimental(self) -> bool {
+        matches!(self, Self::Kotlin | Self::Dart | Self::C | Self::Cpp)
+    }
 
     /// The language `name` writes: its name, or the alias a flag or a file
     /// extension uses.
@@ -42,6 +51,10 @@ impl Language {
             Language::TypeScript => "typescript",
             Language::Go => "go",
             Language::Python => "python",
+            Language::Kotlin => "kotlin",
+            Language::Dart => "dart",
+            Language::C => "c",
+            Language::Cpp => "cpp",
         }
     }
 
@@ -52,6 +65,9 @@ impl Language {
             Language::TypeScript => &["ts", "javascript", "js"],
             Language::Go => &["golang"],
             Language::Python => &["py"],
+            Language::Kotlin => &["kt"],
+            Language::Cpp => &["c++"],
+            Language::Dart | Language::C => &[],
         }
     }
 
@@ -60,8 +76,10 @@ impl Language {
     pub fn separator(self) -> &'static str {
         match self {
             Language::Rust => "::",
-            Language::TypeScript | Language::Go => "/",
-            Language::Python => ".",
+            Language::TypeScript | Language::Go | Language::C | Language::Cpp | Language::Dart => {
+                "/"
+            }
+            Language::Python | Language::Kotlin => ".",
         }
     }
 
@@ -71,8 +89,8 @@ impl Language {
     /// handled explicitly).
     pub fn objects_passed_by_ref(self) -> bool {
         match self {
-            Language::Rust | Language::Go => false,
-            Language::TypeScript | Language::Python => true,
+            Language::Rust | Language::Go | Language::C | Language::Cpp => false,
+            Language::TypeScript | Language::Python | Language::Kotlin | Language::Dart => true,
         }
     }
 }
@@ -305,8 +323,26 @@ pub struct FileId(u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(u32);
 
+/// Resolution work before de-duplicating references to the same target on one line.
+/// A miss can be an external name, an ambiguity or an unsupported construct.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Lookups {
+    pub attempted: usize,
+    pub resolved: usize,
+}
+
+impl Lookups {
+    pub fn record<T>(&mut self, result: Option<T>) -> Option<T> {
+        self.attempted += 1;
+        self.resolved += usize::from(result.is_some());
+        result
+    }
+}
+
 #[derive(Debug)]
 pub struct File {
+    pub lookups: Option<Lookups>,
+    pub language: Language,
     /// Relative to the workspace's root, `/`-separated.
     pub path: String,
     pub module: NodeId,
@@ -513,10 +549,12 @@ pub mod tests {
             }
             if !self.model.files.iter().any(|file| file.module == node) {
                 self.model.files.push(File {
+                    language: Language::Rust,
                     path: format!("src/{}.rs", path.replace("::", "/")),
                     module: node,
                     test: false,
                     lines: 1,
+                    lookups: None,
                     boolean_signatures: Vec::new(),
                     parrot_comments: Vec::new(),
                     structural_bodies: Vec::new(),
@@ -528,10 +566,12 @@ pub mod tests {
         /// A file of `module`'s at `path`, of `lines` lines.
         pub fn file(&mut self, module: NodeId, path: &str, lines: usize) {
             self.model.files.push(File {
+                language: Language::Rust,
                 path: path.into(),
                 module,
                 test: false,
                 lines,
+                lookups: None,
                 boolean_signatures: Vec::new(),
                 parrot_comments: Vec::new(),
                 structural_bodies: Vec::new(),

@@ -8,6 +8,8 @@
 //! [`summary::FileSummary`] in parallel, and resolution turns the summaries
 //! into items, references and wrappers.
 
+mod experimental;
+pub(crate) use experimental::source_walk;
 mod lang;
 mod query;
 mod resolve;
@@ -37,10 +39,7 @@ pub fn build(
     configuration: &Configuration,
     languages: &[Language],
 ) -> Result<Model, Error> {
-    let frontends = frontends(root, languages);
-    let frontends: Vec<&dyn LanguageFrontend> =
-        frontends.iter().map(|frontend| &**frontend).collect();
-    if frontends.is_empty() {
+    build_if_present(root, configuration, languages)?.ok_or_else(|| {
         let asked = if languages.is_empty() {
             "Rust, TypeScript, Go or Python".to_owned()
         } else {
@@ -50,17 +49,28 @@ pub fn build(
                 .collect::<Vec<_>>()
                 .join(" or ")
         };
-        return Err(Error::new(format!(
+        Error::new(format!(
             "no {asked} workspace found in `{}`",
             root.display()
-        )));
-    }
+        ))
+    })
+}
+
+/// A comparison can start from a revision before the first source file existed.
+pub fn build_if_present(
+    root: &Path,
+    configuration: &Configuration,
+    languages: &[Language],
+) -> Result<Option<Model>, Error> {
+    let frontends = frontends(root, languages);
+    let frontends: Vec<&dyn LanguageFrontend> =
+        frontends.iter().map(|frontend| &**frontend).collect();
     let mut layout = WorkspaceLayout::new(root.to_path_buf());
     for frontend in &frontends {
         frontend.discover(root, configuration, &mut layout)?;
     }
     // Stage 2: every file is parsed on its own, so the files run in parallel.
-    let summaries = layout
+    let mut summaries: Vec<summary::FileSummary> = layout
         .files
         .par_iter()
         .map(|file| {
@@ -78,13 +88,11 @@ pub fn build(
             Ok(frontend_of(&frontends, file.language).extract_file(file, &source, configuration))
         })
         .collect::<Result<_, Error>>()?;
-    Ok(resolve::build_model(layout, summaries, &frontends))
-}
-
-/// Whether `root` holds a workspace of one of `languages`, or of any if that
-/// is empty.
-pub fn is_workspace(root: &Path, languages: &[Language]) -> bool {
-    !frontends(root, languages).is_empty()
+    experimental::append(root, languages, &mut layout.tree, &mut summaries)?;
+    if frontends.is_empty() && summaries.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(resolve::build_model(layout, summaries, &frontends)))
 }
 
 /// New frontends can require explicit selection until they pass the mixed-workspace tests.
@@ -101,10 +109,7 @@ fn frontends(root: &Path, languages: &[Language]) -> Vec<Box<dyn LanguageFronten
         .iter()
         .copied()
         .filter_map(|language| {
-            let auto_detect = match language {
-                Language::Rust | Language::TypeScript | Language::Go | Language::Python => true,
-            };
-            if !selected(language, languages, auto_detect) {
+            if !selected(language, languages, !language.experimental()) {
                 return None;
             }
             let frontend: Box<dyn LanguageFrontend> = match language {
@@ -112,6 +117,7 @@ fn frontends(root: &Path, languages: &[Language]) -> Vec<Box<dyn LanguageFronten
                 Language::TypeScript => Box::new(TypeScriptFrontend::new()),
                 Language::Go => Box::new(GoFrontend),
                 Language::Python => Box::new(PythonFrontend),
+                Language::Kotlin | Language::Dart | Language::C | Language::Cpp => return None,
             };
             frontend.detect(root).then_some(frontend)
         })
@@ -133,7 +139,13 @@ fn frontend_of<'a>(
 /// promoted to its enclosing workspace root of the same ecosystem (`[workspace]`
 /// in `Cargo.toml`, `pnpm-workspace.yaml` / `"workspaces"` in `package.json`,
 /// `go.work`, or `[tool.uv.workspace]` in `pyproject.toml`).
-pub fn workspace_root(start: &Path) -> PathBuf {
+pub fn workspace_root(start: &Path, languages: &[Language]) -> PathBuf {
+    if let Some(root) = experimental::workspace_root(start, languages) {
+        return root;
+    }
+    if !languages.is_empty() && languages.iter().all(|lang| lang.experimental()) {
+        return start.to_owned();
+    }
     for directory in start.ancestors() {
         if directory.join("Cargo.toml").is_file() {
             return directory

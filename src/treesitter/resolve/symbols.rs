@@ -66,6 +66,8 @@ impl Resolver {
             register_inline_modules(layout, summary, module, &mut scopes);
             self.files.push(FileCtx {
                 entry: File {
+                    language: summary.language,
+                    lookups: summary.lookups,
                     path: summary.file_path.clone(),
                     module,
                     test: is_test,
