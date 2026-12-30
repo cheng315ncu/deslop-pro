@@ -27,6 +27,7 @@ impl Language {
         Language::Go,
         Language::Python,
         Language::Kotlin,
+        Language::Dart,
         Language::C,
         Language::Cpp,
     ];

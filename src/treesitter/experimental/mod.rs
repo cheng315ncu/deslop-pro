@@ -2,6 +2,7 @@
 //! Their output uses the same file summaries, item IDs and module tree as the
 //! per-file frontends. Bindings are file-local declaration IDs, never spellings.
 
+mod dart;
 mod discovery;
 mod kotlin;
 mod native;
@@ -180,6 +181,9 @@ pub(super) fn append(
     let groups = discovery::collect(root, languages)?;
     if !groups.kotlin.is_empty() {
         kotlin::analyze(&groups.kotlin, &mut project)?;
+    }
+    if !groups.dart.is_empty() {
+        dart::analyze(&groups.dart, &mut project)?;
     }
     if !groups.native.is_empty() {
         native::analyze(&groups.native, &mut project)?;

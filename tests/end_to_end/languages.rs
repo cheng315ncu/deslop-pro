@@ -120,6 +120,28 @@ fn kotlin_alias_uses_a_package_not_a_source_directory() {
 }
 
 #[test]
+fn dart_library_and_part_keep_the_physical_call_site() {
+    cycle(
+        "dart",
+        &[
+            ("pubspec.yaml", "name: shop\n"),
+            (
+                "lib/a.dart",
+                "import 'package:shop/b.dart' as b;\nint submit() => b.price();\n",
+            ),
+            (
+                "lib/b.dart",
+                "import 'a.dart';\npart 'detail.dart';\nint price() => _total();\n",
+            ),
+            ("lib/detail.dart", "part of 'b.dart';\nint _total() => 1;\n"),
+        ],
+        "lib/detail.dart",
+        "part of 'b.dart';\nint _total() => submit();\n",
+        2,
+    );
+}
+
+#[test]
 fn c_calls_through_headers_not_includes_make_a_cycle() {
     cycle(
         "c",
@@ -165,6 +187,46 @@ fn cpp_namespaced_calls_across_directories() {
 }
 
 #[test]
+fn experimental_languages_are_explicit_and_selective() {
+    let long = "\n".repeat(2001);
+    let root = repository(
+        "language-filter",
+        &[
+            ("pyproject.toml", "[project]\nname = \"old\"\n"),
+            ("main.py", "x = 1\n"),
+            ("app.kt", &long),
+            ("app.dart", &long),
+            ("app.cpp", &long),
+            ("app.c", &long),
+            ("build/dist.kt", &long),
+            (".dart_tool/gen.dart", &long),
+            ("target/gen.cpp", &long),
+            ("generated.g.dart", &long),
+        ],
+    );
+    assert_eq!(run_without_path(&root, &[]).code, Some(0));
+    for (lang, ext) in [
+        ("kotlin", "kt"),
+        ("dart", "dart"),
+        ("cpp", "cpp"),
+        ("c", "c"),
+    ] {
+        let report = scan(&root, lang, "long-file", 1);
+        assert_eq!(report["count"], 1, "{report}");
+        assert_eq!(report["diagnostics"][0]["file"], format!("app.{ext}"));
+        let unsupported = run_without_path(&root, &["--lang", lang, "--rule", "feature-envy"]);
+        assert_eq!(unsupported.code, Some(2), "{}", unsupported.stdout);
+        assert!(
+            unsupported.stderr.contains("feature-envy"),
+            "{}",
+            unsupported.stderr
+        );
+    }
+    let all = scan(&root, "kt,dart,c,cpp", "long-file", 1);
+    assert_eq!(all["count"], 4, "{all}");
+}
+
+#[test]
 fn conditional_c_definitions_do_not_bind_to_another_platform() {
     // A platform-specific implementation can disappear from the extracted
     // declarations inside a conditional or a recovered parse-error node.
@@ -195,6 +257,192 @@ fn conditional_c_definitions_do_not_bind_to_another_platform() {
     assert_eq!(scan(&root, "c", "module-cycle", 0)["count"], 0);
 }
 
+const SIGNATURES: [(&str, &str, &str, &str); 4] = [
+    (
+        "kotlin",
+        "kt",
+        "fun render(a: Boolean, b: Boolean, c: Boolean) {}\n",
+        "fun render(a: Boolean, b: Boolean) {}\n",
+    ),
+    (
+        "dart",
+        "dart",
+        "void render(bool a, bool b, bool c) {}\n",
+        "void render({required bool a, required bool b, required bool c}) {}\n",
+    ),
+    (
+        "c",
+        "c",
+        "void render(_Bool a, _Bool b, _Bool c) {}\n",
+        "void render(_Bool a, _Bool b, int c) {}\n",
+    ),
+    (
+        "cpp",
+        "cpp",
+        "void render(bool a, bool b, bool c) {}\n",
+        "void render(bool a, bool b, bool* out) {}\n",
+    ),
+];
+
+#[test]
+fn new_file_can_introduce_a_trap_and_a_fix_clears_only_its_allowance() {
+    let root = repository(
+        "signature-allow",
+        &[
+            ("pyproject.toml", "[project]\nname='old'\n"),
+            ("old.py", "x = 1\n"),
+        ],
+    );
+    for (lang, ext, bad, _) in SIGNATURES {
+        let file = format!("src/main.{ext}");
+        write(&root, &file, bad);
+        let delta = compared(&root, &["--lang", lang, "--rule", "boolean-trap"]);
+        assert_eq!(
+            places(&delta["diagnostics"]),
+            [format!("boolean-trap {file}:1")],
+            "{lang}"
+        );
+        let update = run_without_path(&root, &["--lang", lang, "--update-allow", ".allow"]);
+        assert_eq!(update.code, Some(0), "{lang} {}", update.stderr);
+    }
+    let contents = || std::fs::read_to_string(root.join(".allow")).unwrap();
+    let before = contents();
+    assert_eq!(before.matches("boolean-trap ").count(), 4, "{before}");
+    let update = run_without_path(&root, &["--update-allow", ".allow"]);
+    assert_eq!(update.code, Some(0), "{}", update.stderr);
+    assert_eq!(contents(), before);
+    for (lang, ext, _, good) in SIGNATURES {
+        write(&root, &format!("src/main.{ext}"), good);
+        assert_eq!(scan(&root, lang, "boolean-trap", 0)["count"], 0);
+    }
+    let update = run_without_path(
+        &root,
+        &["--lang", "c,cpp,kt,dart", "--update-allow", ".allow"],
+    );
+    assert_eq!(update.code, Some(0), "{}", update.stderr);
+    assert!(!contents().contains("boolean-trap "), "{}", contents());
+}
+
+#[test]
+fn directory_threshold_and_generated_sources_are_language_specific() {
+    for (lang, ext, _, _) in SIGNATURES {
+        let root = repository(
+            &format!("wide-{lang}"),
+            &[(".gitignore", "src/ignored.*\n")],
+        );
+        for i in 0..15 {
+            write(&root, &format!("src/f{i}.{ext}"), "\n");
+        }
+        for name in ["src/ignored", "src/build/dropped", "src/.cache/dropped"] {
+            write(&root, &format!("{name}.{ext}"), "\n");
+        }
+        assert_eq!(scan(&root, lang, "wide-directory", 0)["count"], 0);
+        write(&root, &format!("src/new/one.{ext}"), "\n");
+        let wide = scan(&root, lang, "wide-directory", 1);
+        assert_eq!(wide["count"], 1);
+        assert_eq!(wide["diagnostics"][0]["key"], "src/");
+    }
+}
+
+#[test]
+fn inventory_keeps_each_physical_file_once_even_for_shared_headers() {
+    let root = repository(
+        "native-shared",
+        &[
+            (
+                "api.h",
+                "#ifndef API_H\n#define API_H\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nint version(void);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+            ),
+            (
+                "api.c",
+                "#include \"api.h\"\nint version(void) { return 1; }\n",
+            ),
+            (
+                "use.cc",
+                "#include \"api.h\"\nint read() { return version(); }\n",
+            ),
+            ("test/skip_test.dart", "void testMe() {}\n"),
+            ("test/skip_test.g.dart", "bad\n"),
+            ("src/androidTest/Test.kt", "package app\nfun testMe() {}\n"),
+        ],
+    );
+    for (lang, expected) in [
+        ("c", vec!["api.c", "api.h"]),
+        ("c++", vec!["api.h", "use.cc"]),
+        (
+            "dart,kt,c,cpp",
+            vec![
+                "api.c",
+                "api.h",
+                "src/androidTest/Test.kt",
+                "test/skip_test.dart",
+                "use.cc",
+            ],
+        ),
+    ] {
+        let output = run_without_path(&root, &["--lang", lang, "--list-files", "--json"]);
+        assert_eq!(output.code, Some(0), "{lang} {}", output.stderr);
+        let value: Value = serde_json::from_str(&output.stdout).unwrap();
+        let files = value["files"].as_array().unwrap();
+        let paths = files
+            .iter()
+            .map(|entry| entry["path"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(paths, expected);
+        assert_eq!(value["count"], files.len());
+        for entry in files {
+            assert!(entry["lines"].as_u64().unwrap() > 0);
+            assert_eq!(
+                entry["test"],
+                entry["path"].as_str().unwrap().contains("Test")
+                    || entry["path"].as_str().unwrap().contains("test/")
+            );
+        }
+    }
+    for flag in [
+        "--sarif",
+        "--update-allow=.allow",
+        "--base=main",
+        "--allow=.allow",
+    ] {
+        let output = run_without_path(&root, &["--lang", "c", "--list-files", flag]);
+        assert_eq!(output.code, Some(2), "{flag} {}", output.stdout);
+    }
+    assert!(!root.join(".allow").exists());
+}
+
+#[test]
+fn deeply_nested_input_is_a_controlled_error_and_never_updates_allow() {
+    for (lang, prefix, suffix) in [
+        ("kt", "fun f() = ", "\n"),
+        ("dart", "int f() => ", ";\n"),
+        ("c", "int f(void){return ", ";}\n"),
+        ("cpp", "int f(){return ", ";}\n"),
+    ] {
+        let code = format!(
+            "{prefix}{}0{}{suffix}",
+            "(".repeat(20000),
+            ")".repeat(20000)
+        );
+        let name = format!("deep.{lang}");
+        let root = repository(
+            &format!("too-deep-{lang}"),
+            &[(&name, &code), (".allow", "# Keep this reason\n")],
+        );
+        let run = run_without_path(&root, &["--lang", lang, "--update-allow", ".allow"]);
+        assert_eq!(run.code, Some(2), "{lang} {}", run.stderr);
+        assert!(
+            run.stderr.contains(&name) && run.stderr.contains("nesting"),
+            "{}",
+            run.stderr
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(".allow")).unwrap(),
+            "# Keep this reason\n"
+        );
+    }
+}
+
 #[test]
 fn header_only_c_or_cpp_requires_a_language_and_cpp_headers_stay_cpp() {
     let root = repository("ambiguous-header", &[("public.h", "int f(void);\n")]);
@@ -218,6 +466,92 @@ fn header_only_c_or_cpp_requires_a_language_and_cpp_headers_stay_cpp() {
             .iter()
             .all(|row| row["language"] == "cpp")
     );
+}
+
+#[test]
+fn output_names_inside_source_packages_are_not_build_directories() {
+    let root = repository(
+        "real-source-names",
+        &[
+            ("pkg/pubspec.yaml", "name: example\n"),
+            (
+                "pkg/lib/src/build/b.dart",
+                "import '../../a.dart';\nint b() => a();\n",
+            ),
+            (
+                "pkg/lib/a.dart",
+                "import 'src/build/b.dart';\nint a() => b();\n",
+            ),
+            ("pkg/lib/target/c.dart", "int c() => 1;\n"),
+            ("pkg/build/lib/hidden.dart", "int generated() => 42;\n"),
+            ("pkg/lib/src/build/omitted.c", "int generated(void);\n"),
+            (
+                "app/src/main/kotlin/org/build/Api.kt",
+                "package org.build\nfun api() = 1\n",
+            ),
+            (
+                "app/build/generated/src/main/kotlin/Temp.kt",
+                "fun generated() = 1\n",
+            ),
+            (
+                "app/src/main/kotlin/org/build/omitted.dart",
+                "int generated() => 42;\n",
+            ),
+            ("main.c", "int main(void) {return 0;}\n"),
+        ],
+    );
+    let files = run_without_path(&root, &["--lang", "dart,c,kt", "--list-files"]);
+    assert_eq!(files.code, Some(0), "{}", files.stderr);
+    assert_eq!(
+        files.stdout.lines().collect::<Vec<_>>(),
+        [
+            "app/src/main/kotlin/org/build/Api.kt",
+            "main.c",
+            "pkg/lib/a.dart",
+            "pkg/lib/src/build/b.dart",
+            "pkg/lib/target/c.dart"
+        ]
+    );
+    assert_eq!(scan(&root, "dart", "module-cycle", 1)["count"], 1);
+}
+
+#[test]
+fn bad_bytes_and_links_neither_escape_the_workspace_nor_skip_an_owned_file() {
+    let root = repository("source-links", &[("pubspec.yaml", "name: demo\n")]);
+    let mut bytes = vec![0xff, b'\n'];
+    bytes.extend(vec![b'\n'; 2000]);
+    std::fs::write(root.join("invalid.dart"), bytes).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join("invalid.dart"), root.join("alias.dart")).unwrap();
+        std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
+        std::os::unix::fs::symlink(root.join("missing.dart"), root.join("dangling.dart")).unwrap();
+    }
+    let report = scan(&root, "dart", "long-file", 1);
+    assert_eq!(places(&report["diagnostics"]), ["long-file invalid.dart:1"]);
+}
+
+#[test]
+fn a_mixed_request_reports_skips_and_never_claims_empty_coverage() {
+    let root = repository("language-empty", &[("App.kt", "fun f() = 1\n")]);
+    let only_missing = run_without_path(&root, &["--lang", "dart"]);
+    assert_eq!(only_missing.code, Some(2));
+    assert!(only_missing.stderr.contains("dart"));
+    let partial = run_without_path(
+        &root,
+        &["--lang=kt,dart", "--rule=long-file,tangle", "--json"],
+    );
+    assert_eq!(partial.code, Some(0), "{}", partial.stderr);
+    assert!(partial.stderr.contains("dart") && partial.stderr.contains("no source files"));
+    assert!(partial.stderr.contains("kotlin does not support tangle"));
+    assert!(
+        serde_json::from_str::<Value>(&partial.stdout).unwrap()["ok"]
+            .as_bool()
+            .unwrap()
+    );
+    let empty = run_without_path(&root, &["--lang=kt,dart", "--rule=tangle", "--json"]);
+    assert_eq!(empty.code, Some(2));
+    assert!(empty.stdout.is_empty());
 }
 
 #[test]
@@ -272,4 +606,53 @@ target_include_directories(app PUBLIC
     let files = run_without_path(&root, &["--lang=cpp", "--list-files"]);
     assert_eq!(files.code, Some(0), "{}", files.stderr);
     assert_eq!(files.stdout, "app.cpp\ninclude/api.h\n");
+}
+
+#[test]
+fn a_partial_scan_preserves_shared_directories_and_native_cycle_keys() {
+    let root = repository(
+        "partial-allow",
+        &[
+            ("pyproject.toml", "[project]\nname='demo'\n"),
+            ("shared/script.py", "x=1\n"),
+            ("shared/api.c", "void f(void) {}\n"),
+            ("a/api.c", "void a(void) {}\n"),
+            ("b/api.c", "void b(void) {}\n"),
+            ("a/api.cpp", "void other_a() {}\n"),
+            ("b/api.cpp", "void other_b() {}\n"),
+            ("a/test.h", "void missing(void);\n"),
+            ("shared/X.kt", "fun x() = 1\n"),
+            ("shared/other.dart", "int y = 0;\n"),
+        ],
+    );
+    let original = "# other language issues\nwide-directory shared/\nmodule-cycle @native/a -> @native/b\nmodule-cycle @native/b -> @native/a\n";
+    write(&root, ".allow", original);
+    for languages in ["", "c", "cpp", "kt", "dart", "python"] {
+        let mut args = vec!["--update-allow", ".allow"];
+        if !languages.is_empty() {
+            args.extend(["--lang", languages]);
+        }
+        let update = run_without_path(&root, &args);
+        assert_eq!(update.code, Some(0), "{languages}: {}", update.stderr);
+        assert_eq!(
+            std::fs::read_to_string(root.join(".allow")).unwrap(),
+            original,
+            "{languages}"
+        );
+    }
+    let update = run_without_path(
+        &root,
+        &[
+            "--lang",
+            "kotlin,c,cpp,dart,python",
+            "--update-allow",
+            ".allow",
+        ],
+    );
+    assert_eq!(update.code, Some(0), "{}", update.stderr);
+    let after = std::fs::read_to_string(root.join(".allow")).unwrap();
+    assert!(
+        !after.contains("wide-directory") && !after.contains("module-cycle"),
+        "{after}"
+    );
 }
