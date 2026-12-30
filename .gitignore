@@ -1,1 +1,5 @@
 target
+
+# Local code indexes and editor state
+/.codegraph/
+/.serena/
