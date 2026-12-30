@@ -1,6 +1,10 @@
 //! Architectural linter for Rust, TypeScript/JavaScript, Go, and Python
 //! workspaces: enforces deep modules and narrow interfaces.
 
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod allow;
 mod compare;
 mod configuration;

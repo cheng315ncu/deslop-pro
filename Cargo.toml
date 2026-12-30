@@ -42,5 +42,10 @@ tree-sitter-typescript = "0.23"
 # Which lines of a file a change kept, for `--base`.
 similar = { version = "3", default-features = false, features = ["std"] }
 
+# Avoid contention on parallel allocations in static musl builds. Override the
+# C allocator too, since Tree-sitter allocates most of the syntax tree in C.
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "3.7.3", features = ["override"] }
+
 # Its own workspace, also when CI checks it out inside the repository it lints.
 [workspace]
