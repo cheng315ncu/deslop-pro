@@ -3,7 +3,7 @@
 [![slop](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcheng315ncu%2Fdeslop-pro%2Fbadges%2Fslop.json)](https://github.com/cheng315ncu/deslop-pro/actions/workflows/ci.yml?query=branch%3Amain)
 [![test](https://github.com/cheng315ncu/deslop-pro/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cheng315ncu/deslop-pro/actions/workflows/ci.yml?query=branch%3Amain)
 
-Deslop Pro checks Rust, TypeScript, JavaScript, Go and Python for design problems. It applies the idea of deep modules with narrow interfaces from [*A Philosophy of Software Design*](https://www.amazon.com/Philosophy-Software-Design-John-Ousterhout/dp/1732102201).
+Deslop Pro checks Rust, TypeScript, JavaScript, Go and Python for design problems by default. You can opt into [Kotlin, Dart, C and C++](docs/language-support.md) in the 0.3.0 source tree. It applies the idea of deep modules with narrow interfaces from [*A Philosophy of Software Design*](https://www.amazon.com/Philosophy-Software-Design-John-Ousterhout/dp/1732102201).
 
 Deslop Pro is an independent MIT-licensed continuation of [deslop-please](https://github.com/deterministic-machines/deslop-please).
 
@@ -31,6 +31,17 @@ Run `deslop` in your project root. To narrow the scan, combine a package or modu
 ```bash
 deslop --lang ts --rule module-cycle
 ```
+
+For Android, Flutter or native projects, use a 0.3.0 build. Run `cargo build --release --locked` in this checkout and use the resulting `target/release/deslop` binary in your project root. The v0.2.1 installer supports the default languages only.
+
+```bash
+deslop --lang kotlin --list-files --json
+deslop --lang dart --rule module-cycle --base origin/main
+deslop --lang c,cpp --json
+deslop --lang kotlin,dart,c,cpp --list-files
+```
+
+These four experimental languages support `module-cycle`, `long-file`, `wide-directory` and `boolean-trap`. Keep them advisory while you check coverage. The [sample projects](tests/fixtures/languages/README.md) demonstrate how one new call changes a comparison.
 
 Browse the [19 rules and examples](docs/rules/README.md). The CLI exits with `0` for a clean scan, `1` for findings and `2` for an error.
 
@@ -78,6 +89,8 @@ Write the reason for an entry in a comment directly above it. Updates keep it. F
 ## Project resources
 
 - [Development, tests and releases](docs/development.md)
-- [Language support and experimental grammars](docs/language-support.md)
+- [Language selection, coverage and limitations](docs/language-support.md)
+- [Experimental language measurements](benchmarks/languages.md)
+- [Engineering plan and delivery status](Plan.md)
 - [Roadmap and pilot criteria](docs/plan.md)
 - [MIT license](LICENSE)

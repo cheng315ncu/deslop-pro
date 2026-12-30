@@ -6,6 +6,7 @@ Run commands from the repository root.
 | --- | --- |
 | CLI and rule selection | [main.rs](../src/main.rs), [selection.rs](../src/selection.rs) |
 | Parsing and workspace model | [treesitter](../src/treesitter/), [model.rs](../src/model.rs) |
+| Kotlin, Dart and native frontends | [experimental](../src/treesitter/experimental/), [grammar tests](../tests/grammar.rs), [CLI cases](../tests/end_to_end/languages.rs) |
 | Rules and dependency analysis | [lint](../src/lint/), [graph](../src/graph/) |
 | Revision comparison and exceptions | [compare](../src/compare/), [allow.rs](../src/allow.rs) |
 | Text, JSON and SARIF | [format](../src/format/) |
@@ -33,7 +34,19 @@ Run `cargo test --release --locked` and the [corpus check](../tests/slop_corpus/
 when changing a lint. CI checks expected diagnostics, clean examples and
 unmarked findings across all 12 candidate rules. When a change to a report is
 intended, `UPDATE_EXPECTED=1 cargo test --release` rewrites the example's expected
-output; review the diff.
+output. Review the diff.
+
+## Language regressions
+
+CI uses Rust 1.99.0 and runs the [four revision comparisons](../tests/fixtures/languages/README.md) on every change. Use Python 3.11 or newer for the offline scorecard tests. The replay runs the binary with an empty PATH except when the comparison needs Git.
+
+```sh
+cargo build --release --locked
+python3 -B tests/languages/check.py target/release/deslop
+python3 -B benchmarks/test_languages.py
+```
+
+The `test` workflow also accepts `language_samples=true` on a manual run. It fetches [pinned projects](../benchmarks/languages.toml) into the runner's temporary directory, repeats full and unchanged-revision scans three times and uploads `language-results.json`. A separate `scale-results.json` records time, peak RSS and coverage for the pinned ZeroClaw workspace. See the [scorecard](../benchmarks/languages.md) for reproduction and review criteria.
 
 ## Guidance for coding agents
 
@@ -48,7 +61,7 @@ archives and SHA-256 files without publishing. Pull requests changing the
 release workflow or installer also exercise packaging.
 
 To publish, merge the version bump in `Cargo.toml` and `Cargo.lock` into
-`main`, then push a matching `v<version>` tag. CI installs each native archive, replays the example and checks that a corrupt download leaves a working installation intact. It downloads and verifies the uploaded archives before publication. After publication, Linux CI installs the tagged release from GitHub and repeats the example. GitHub Releases receives
+`main`, then push a matching `v<version>` tag. CI installs each native archive, replays the TypeScript example and all four experimental language projects, and checks that a corrupt download leaves a working installation intact. It downloads and verifies the uploaded archives before publication. After publication, Linux CI installs the tagged release from GitHub and repeats all five examples. GitHub Releases receives
 Linux x86-64 and ARM64 musl builds and an Apple Silicon build.
 
 Set `CARGO_REGISTRY_TOKEN` in the `release` environment or repository

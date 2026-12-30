@@ -2,6 +2,8 @@
 
 A rule may block in a language when the lower bound of the 95% Wilson interval of its precision is at least 90%. Uncertain findings count against it.
 
+The [experimental scorecard](languages.md) covers Kotlin, Dart, C and C++. Its results and review criteria are tracked separately.
+
 ## module-cycle
 
 Measured on 2026-12-23, every finding in 11 pinned repositories:

@@ -6,6 +6,10 @@
 
 **Next step** — Have a second reviewer check a shared subset of the [module-cycle labels](../benchmarks/README.md). Keep the rule advisory until reviewers resolve disagreements. In parallel, run the ten-minute trial and sample the four highest-volume rules.
 
+## Language support
+
+[Version 0.2.1](https://github.com/cheng315ncu/deslop-pro/releases/tag/v0.2.1) fixed Rust shadowing crashes in both error-handling rules. The 0.3.0 candidate adds [explicit selection for Kotlin, Dart, C and C++](language-support.md) and a file inventory. These languages run four advisory checks. Review the [replay results and limitations](../benchmarks/languages.md) before evaluating a rule on a team. The [engineering plan](../Plan.md) tracks separate release and default-enablement decisions.
+
 ## Shipped in v0.2.0
 
 - [Prebuilt binaries](https://github.com/cheng315ncu/deslop-pro/releases/tag/v0.2.0) for Linux x86-64, Linux ARM64 and Apple Silicon. The [release workflow](https://github.com/cheng315ncu/deslop-pro/blob/v0.2.0/.github/workflows/release.yml) tests installation and checksum failures.
@@ -96,6 +100,6 @@ Everything else stays advisory. Never refresh expected output solely to make CI 
 
 ## Keep it fast
 
-Add one benchmark to the pinned repositories and record wall time, peak RSS, line count and runner. On a 4-vCPU Linux runner, a full scan of 1 million lines should take under 15 seconds and 1 GiB. Confirm that budget on a hosted runner before enforcing it.
+The [manual language benchmark](../benchmarks/languages.md) records wall time, peak RSS, line count and runner for a pinned ZeroClaw checkout. On a 4-vCPU Linux runner, a full scan of 1 million lines should take under 15 seconds and 1 GiB. Confirm that budget on a hosted runner before enforcing it.
 
 Do not build a cache or incremental analysis until a real repository misses the budget. Invalidation is risky because a changed file can close a cycle through unchanged ones. If a cache becomes necessary, require identical results to a full scan across edits, deletions, renames and manifest changes.

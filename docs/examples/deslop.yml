@@ -9,6 +9,9 @@ permissions:
 
 env:
   DESLOP_VERSION: 0.2.1
+  # With a published version supporting the selected languages, use e.g.
+  # "kotlin,dart" or "c,cpp". Empty selects the default languages.
+  DESLOP_LANG: ""
   # The one rule to start with. See docs/rules in deslop-pro.
   DESLOP_RULE: module-cycle
   # Report only. Change it to "true" to fail pull requests that add a finding.
@@ -19,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The comparison needs the commit where the branch started.
           fetch-depth: 0
@@ -39,9 +42,11 @@ jobs:
           BASE: origin/${{ github.base_ref }}
         run: |
           mkdir report
+          languages=()
+          if [[ -n "$DESLOP_LANG" ]]; then languages=(--lang "$DESLOP_LANG"); fi
           scan() {
             status=0
-            deslop --base "$BASE" --rule "$DESLOP_RULE" "$@" || status=$?
+            deslop --base "$BASE" --rule "$DESLOP_RULE" "${languages[@]}" "$@" || status=$?
             [ "$status" -le 1 ] || exit "$status"
           }
           scan --sarif > report/deslop.sarif
@@ -51,7 +56,7 @@ jobs:
           { echo '```text'; cat report/deslop.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" = 1 ] && [ "$DESLOP_BLOCK" = true ]; then exit 1; fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: deslop
@@ -71,14 +76,14 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: deslop
           path: report
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: report/deslop.sarif
           category: deslop
