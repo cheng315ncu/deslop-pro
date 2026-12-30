@@ -269,17 +269,25 @@ impl Tree {
 
     /// `my_crate::kinds::epoll` for a Rust module, `app/src/queue` for a
     /// TypeScript one, `.` for the workspace.
-    pub fn display(&self, id: NodeId) -> String {
-        let node = self.node(id);
-        match node.kind {
-            NodeKind::Package => node.name.clone(),
-            NodeKind::Module => {
-                let parent = self.parent(id).expect("a module has a parent");
-                let separator = node.language.map_or("::", Language::separator);
-                format!("{}{separator}{}", self.display(parent), node.name)
+    pub fn display(&self, mut id: NodeId) -> String {
+        let mut suffix = Vec::new();
+        let mut path = loop {
+            let node = self.node(id);
+            match node.kind {
+                NodeKind::Package => break node.name.clone(),
+                NodeKind::Workspace => break ".".to_owned(),
+                NodeKind::Module => {
+                    let separator = node.language.map_or("::", Language::separator);
+                    suffix.push((separator, node.name.as_str()));
+                    id = node.parent.expect("a module has a parent");
+                }
             }
-            NodeKind::Workspace => ".".to_owned(),
+        };
+        for (separator, name) in suffix.into_iter().rev() {
+            path.push_str(separator);
+            path.push_str(name);
         }
+        path
     }
 }
 
@@ -647,6 +655,19 @@ pub mod tests {
             self.refer(holder, item);
             self.model.references.last_mut().expect("just added").copies = true;
         }
+    }
+
+    #[test]
+    fn displaying_a_deep_module_stops_at_the_nearest_package() {
+        let mut tree = Tree::new();
+        let outer = tree.child(tree.root(), NodeKind::Package, "outer");
+        let inner =
+            tree.child_with_lang(outer, NodeKind::Package, "app", Some(Language::TypeScript));
+        let mut id = inner;
+        for _ in 0..24_000 {
+            id = tree.child(id, NodeKind::Module, "part");
+        }
+        assert_eq!(tree.display(id), format!("app{}", "/part".repeat(24_000)));
     }
 
     #[test]

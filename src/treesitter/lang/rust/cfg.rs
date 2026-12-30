@@ -336,96 +336,85 @@ pub(crate) fn attributes_of(node: tree_sitter::Node<'_>, source: &[u8]) -> Vec<A
     attributes
 }
 
-/// A tiny recursive-descent parser for cfg predicates.
+/// Evaluate nested cfg expressions with an explicit stack. Each call records
+/// where its arguments start in the shared list of completed values.
 struct Predicates<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 
-impl<'a> Predicates<'a> {
+impl Predicates<'_> {
     fn expression(&mut self, ctx: &CfgContext) -> Option<Cfg> {
-        self.space();
-        let name = self.ident()?;
-        self.space();
-        match self.bytes.get(self.at).copied() {
-            Some(b'=') => {
-                self.at += 1;
-                self.space();
-                let value = self.string()?;
-                Some(ctx.value(&name, &value))
-            }
-            Some(b'(') => {
-                self.at += 1;
-                let mut parts = Vec::new();
-                loop {
-                    self.space();
-                    if self.bytes.get(self.at).copied() == Some(b')') {
-                        self.at += 1;
-                        break;
-                    }
-                    parts.push(self.expression(ctx)?);
-                    self.space();
-                    match self.bytes.get(self.at).copied() {
-                        Some(b',') => self.at += 1,
-                        Some(b')') => {
-                            self.at += 1;
-                            break;
-                        }
-                        _ => return None,
-                    }
-                }
-                Some(match name.as_str() {
-                    "all" => parts.into_iter().fold(Cfg::ALWAYS, Cfg::and),
-                    "any" => parts.into_iter().fold(Cfg::NEVER, Cfg::or),
-                    "not" => match parts.as_slice() {
-                        [one] => one.negate(),
-                        _ => Cfg::ALWAYS,
-                    },
+        self.parse(
+            |name, value| match value {
+                Some(value) => ctx.value(name, value),
+                None => ctx.key(name),
+            },
+            |name, parts| match name {
+                "all" => parts.iter().copied().fold(Cfg::ALWAYS, Cfg::and),
+                "any" => parts.iter().copied().fold(Cfg::NEVER, Cfg::or),
+                "not" => match parts {
+                    [one] => one.negate(),
                     _ => Cfg::ALWAYS,
-                })
-            }
-            _ => Some(ctx.key(&name)),
-        }
+                },
+                _ => Cfg::ALWAYS,
+            },
+        )
     }
 
     fn implies_test(&mut self) -> Option<bool> {
-        self.space();
-        let name = self.ident()?;
-        self.space();
-        match self.bytes.get(self.at).copied() {
-            Some(b'=') => {
+        self.parse(
+            |name, value| name == "test" && value.is_none(),
+            |name, parts| match name {
+                "all" => parts.contains(&true),
+                "any" => !parts.is_empty() && !parts.contains(&false),
+                _ => false,
+            },
+        )
+    }
+
+    fn parse<T>(
+        &mut self,
+        atom: impl Fn(&str, Option<&str>) -> T,
+        combine: impl Fn(&str, &[T]) -> T,
+    ) -> Option<T> {
+        let mut calls: Vec<(String, usize)> = Vec::new();
+        let mut values = Vec::new();
+        loop {
+            self.space();
+            let value = if self.bytes.get(self.at) == Some(&b')') {
                 self.at += 1;
+                let (name, start) = calls.pop()?;
+                let combined = combine(&name, &values[start..]);
+                values.truncate(start);
+                combined
+            } else {
+                let name = self.ident()?;
                 self.space();
-                let _ = self.string()?;
-                Some(false)
-            }
-            Some(b'(') => {
-                self.at += 1;
-                let mut parts = Vec::new();
-                loop {
-                    self.space();
-                    if self.bytes.get(self.at).copied() == Some(b')') {
+                match self.bytes.get(self.at) {
+                    Some(b'(') => {
                         self.at += 1;
-                        break;
+                        calls.push((name, values.len()));
+                        continue;
                     }
-                    parts.push(self.implies_test()?);
-                    self.space();
-                    match self.bytes.get(self.at).copied() {
-                        Some(b',') => self.at += 1,
-                        Some(b')') => {
-                            self.at += 1;
-                            break;
-                        }
-                        _ => return None,
+                    Some(b'=') => {
+                        self.at += 1;
+                        self.space();
+                        atom(&name, Some(&self.string()?))
                     }
+                    _ => atom(&name, None),
                 }
-                Some(match name.as_str() {
-                    "all" => parts.into_iter().any(|p| p),
-                    "any" => !parts.is_empty() && parts.into_iter().all(|p| p),
-                    _ => false,
-                })
+            };
+            if calls.is_empty() {
+                return Some(value);
             }
-            _ => Some(name == "test"),
+            values.push(value);
+            self.space();
+            match self.bytes.get(self.at) {
+                Some(b',') => self.at += 1,
+                Some(b')') => {}
+                _ => return None,
+            }
         }
     }
 
@@ -790,6 +779,23 @@ mod tests {
         assert_eq!(cfg_of("cfg(target_arch = \"x86_64\")"), Cfg::ALWAYS);
         assert_eq!(cfg_of("cfg(target_pointer_width = \"64\")"), Cfg::ALWAYS);
         assert_eq!(cfg_of("cfg(target_endian = \"little\")"), Cfg::ALWAYS);
+    }
+
+    #[test]
+    fn nested_predicates_keep_sibling_arguments_and_do_not_recurse() {
+        let context = linux(&["x"]);
+        let nested = format!("{}test{}", "all(".repeat(24_000), ")".repeat(24_000));
+        assert_eq!(context.eval(&nested), Cfg::FOR_TESTS);
+        assert!(implies_test_predicate(&nested));
+        let grouped = format!("any(windows, all(feature = \"x\", {nested},),)");
+        assert_eq!(context.eval(&grouped), Cfg::FOR_TESTS);
+        assert!(!implies_test_predicate(&grouped));
+        assert!(implies_test_predicate("any(test, all(unix, test),)"));
+        assert!(!implies_test_predicate("any()"));
+        for malformed in ["all(test", "any(test,,test)", "all(,)", "not()"] {
+            assert_eq!(context.eval(malformed), Cfg::ALWAYS);
+            assert!(!implies_test_predicate(malformed));
+        }
     }
 
     #[test]
