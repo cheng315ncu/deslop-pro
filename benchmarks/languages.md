@@ -16,7 +16,7 @@ python3 -B benchmarks/languages.py fetch "$samples" --scale
 RAYON_NUM_THREADS=4 python3 -B benchmarks/languages.py check "$samples" target/release/deslop --scale --rounds 3 --output scale-results.json
 ```
 
-Use `--development` for both the first fetch and check to omit the five held-out projects. For a hosted run, select **Actions → test → Run workflow** and enable `language_samples`. The resulting `language-results` artifact contains both JSON reports. Each pinned project is scanned without running its build. Inventories and full scans have an empty PATH. Git is available for comparisons.
+Use `--development` for both the first fetch and check to omit the five held-out projects. For a hosted run, select **Actions → test → Run workflow** and enable `language_samples`. The same option on **Actions → release → Run workflow** adds the samples to a three-platform packaging rehearsal. The resulting `language-results` artifact contains both JSON reports. Each pinned project is scanned without running its build. Inventories and full scans have an empty PATH. Git is available for comparisons.
 
 ## Coverage and runtime
 
@@ -101,6 +101,8 @@ On this ARM64 host a clean container build with Rust 1.99.1 and dependency downl
 
 A [four-vCPU Linux x86-64 run](https://github.com/cheng315ncu/deslop-pro/actions/runs/52702050286) at `8146e11` took 23.46 s and 910.5 MiB for the full scan, then 48.70 s and 1,028.1 MiB for `--base HEAD`. That full scan averaged 14.25 s per million lines on this one checkout. The budget applies to a full scan.
 
+A [second hosted benchmark](https://github.com/cheng315ncu/deslop-pro/actions/runs/52705169998/job/163113781419) at `66687c8` measured 27.99 s and 916.6 MiB for the full scan, or 17.00 s per million lines. Its comparison took 61.49 s and 1,044.9 MiB. Separate hosted runs can land on different hardware. Use paired measurements on the same host to assess a code change.
+
 ### Peak memory during comparisons
 
 At [`cb4b25d`](https://github.com/cheng315ncu/deslop-pro/commit/cb4b25db7c36ea527a58ff8ca4e837a344a91021), Deslop keeps the findings and matching information and releases the working tree model before parsing the base. On the same Linux ARM64 host, each pair below used the same Rust version, CPU affinity and ZeroClaw checkout, with four workers and three runs per binary. Each row reports the median wall time and highest peak RSS for `--base HEAD`.
@@ -111,3 +113,16 @@ At [`cb4b25d`](https://github.com/cheng315ncu/deslop-pro/commit/cb4b25db7c36ea52
 | musl · Rust 1.99.1 | 8–11 | `286da82` · 24.13 s · 845.0 MiB | 24.71 s · 750.8 MiB |
 
 Comparing the two glibc builds returned identical JSON on all 24 workspaces, including the 12 original workspaces, the 11 additional projects and ZeroClaw. The two musl builds agreed on the 11 projects' file inventories, diagnostics and scores. Times and memory vary by run.
+
+### Parallel Rust discovery
+
+[`36dd357`](https://github.com/cheng315ncu/deslop-pro/commit/36dd357322da806b53916164db45973b516ab49d) discovers Cargo packages in parallel and assigns workspace IDs in manifest order. On Linux ARM64, we alternated the `66687c8` and `36dd357` builds in three rounds (before/after, after/before, before/after). The glibc pair used Rust 1.99.0 and CPUs 4–7. The musl pair used Rust 1.99.1 and CPUs 8–11. Each scan used four Rayon workers. Other jobs ran on different cores. The table shows median time and maximum RSS for each group of three runs.
+
+| Build | Full scan | Against HEAD |
+| --- | ---: | ---: |
+| glibc · before | 12.63 s · 842.6 MiB | 26.98 s · 1,021.7 MiB |
+| glibc · after | 9.97 s · 884.8 MiB | 22.96 s · 953.2 MiB |
+| musl · before | 12.22 s · 802.0 MiB | 27.58 s · 763.5 MiB |
+| musl · after | 9.77 s · 730.0 MiB | 21.06 s · 781.4 MiB |
+
+Both builds produced identical inventories, full reports and comparisons for ZeroClaw. The full and comparison times improved in both pairs. Peak RSS varied in both directions. All 24 workspace comparisons matched again on glibc. For the [new Rust discovery tests](../src/treesitter/lang/rust/discovery.rs), the expected change is limited to the test flags of files belonging to packages that share a library and module name.

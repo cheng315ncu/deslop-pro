@@ -14,7 +14,7 @@
 | P3 | C++ | `fee9d4b`，CMake、標頭、namespace、類外定義與歧義處理 |
 | P4 | C 與混合專案 | `bb71f0e`、`015dec6`、`286da82`，共用標頭、檔案內符號、部分選取的例外保留及按需解析 |
 | P5 | Dart 與 Flutter | `99dae66`，多套件、URI、library、part 與產生碼 |
-| P6 | 實驗版驗收 | `374f25b` 加入混合專案安裝測試，`cb4b25d` 降低差異掃描的峰值記憶體。11 個新語言專案、12 個既有工作區和 ZeroClaw 共 24 組比對結果一致。人工抽查與預設啟用仍待評估 |
+| P6 | 實驗版驗收 | `374f25b` 加入混合專案安裝測試，`cb4b25d` 釋放工作區模型，`36dd357` 平行探索 Rust 套件。11 個新語言專案、12 個既有工作區和 ZeroClaw 共 24 組比對結果一致。人工抽查與預設啟用仍待評估 |
 
 ## 1. P0｜Rust 崩潰修復
 
@@ -53,6 +53,7 @@ ulimit -c 0
 | Pro v0.2.1 官方 Linux ARM64 musl 執行檔 | 0.2.1 | `dd0d8eceec40` | 0 | 0 |
 | 本機候選版 `286da82` Linux ARM64 musl 執行檔 | 0.3.0 | `1253f7b4b5ee` | 0 | 0 |
 | 本機候選版 `cb4b25d` Linux ARM64 musl 執行檔 | 0.3.0 | `89ec25ce88cf` | 0 | 0 |
+| 本機候選版 `36dd357` Linux ARM64 musl 執行檔 | 0.3.0 | `4fabbd22dcf9` | 0 | 0 |
 
 本機也用 `let start_line = start_line.map(|line| line.max(1));` 加上丟棄結果重現。另一個獨立入口是 `pub fn f(x: Option<usize>) -> usize { let x = x.map(|n| n); x.unwrap_or(0) }`。後者改名後也回傳 0。
 
@@ -73,6 +74,12 @@ GDB 在兩份 Pro 執行檔上都看到第一個案例重複進入 `swallowed_er
 | 連續遮蔽、內層同名參數、未知值蓋過舊 Result、長鏈、同一行數個宣告 | 不崩潰、不逾時、不串錯來源。長鏈記錄時間，檢查重掃整個 block 的成本 |
 | Git 比對與輸出 | base 含舊案例或 head 新增遮蔽都可掃完。JSON、SARIF 可解析，真正新增的錯誤仍使檢查失敗 |
 | ZeroClaw | 記錄 checkout SHA、執行檔路徑與雜湊，先掃原函式再掃整個 workspace。接受正常 0 或 1，人工核對診斷與掃描範圍。退出 2、訊號或逾時不放行 |
+
+### 1.3 大型 Rust 工作區
+
+`6e97c2f` 改用迭代方式處理巢狀 `cfg` 和模組顯示路徑，測試涵蓋 24,000 層。`36dd357` 讓 Cargo 套件分別探索，再依 manifest 順序登記模組。待處理的宣告放在清單裡，每次讀新檔前會釋放上一份語法樹。2,100 層 `#[path]` 鏈及末端回指都能完成掃描。
+
+兩個套件若使用相同的 `[lib].name`，各檔案的測試身分由所屬套件判定。只要有套件正常建置該模組，共用節點就保留正式程式的身分。[探索測試](src/treesitter/lang/rust/discovery.rs) 會交換成員順序，並比對單一與四個工作執行緒的檔案順序、識別碼、測試與效能測試歸屬。
 
 ## 2. 上游更新與採用決策
 
@@ -197,11 +204,13 @@ python3 -B tests/languages/check.py target/release/deslop
 python3 -B benchmarks/test_languages.py
 ```
 
-手動可在 `test` 工作流啟用 `language_samples` 取得兩份報告。`language-results.json` 涵蓋 11 個實驗語言樣本。`scale-results.json` 檢查固定版本的 ZeroClaw 是否包含重現檔與至少 100 萬行 Rust。[三平台封裝與安裝演練](https://github.com/cheng315ncu/deslop-pro/actions/runs/52702055767)及[完整樣本測試](https://github.com/cheng315ncu/deslop-pro/actions/runs/52702050286)已在 `8146e11` 通過。`cb4b25d` 先保留診斷、比對鍵值和檔案路徑，再釋放工作區模型。Linux ARM64 glibc 上 `--base HEAD` 的峰值記憶體從 1,028 MiB 降到 974 MiB。詳見[重現指令與結果](benchmarks/languages.md)。
+手動執行 `test` 或 `release` 工作流時，可啟用 `language_samples` 取得兩份報告。`language-results.json` 涵蓋 11 個實驗語言樣本。`scale-results.json` 檢查固定版本的 ZeroClaw 是否包含重現檔與至少 100 萬行 Rust。`release` 會在三個封裝工作中分別執行語法與安裝測試，共用 CI 不再重複排入相同平台。
+
+[三平台封裝與安裝演練](https://github.com/cheng315ncu/deslop-pro/actions/runs/52702055767)及[完整樣本測試](https://github.com/cheng315ncu/deslop-pro/actions/runs/52702050286)已在 `8146e11` 通過。`cb4b25d` 先保留診斷、比對鍵值和檔案路徑，再釋放工作區模型。Linux ARM64 glibc 上 `--base HEAD` 的峰值記憶體從 1,028 MiB 降到 974 MiB。在同一台 Linux ARM64 主機交錯執行 `66687c8` 與 `36dd357` 各三輪，glibc 完整掃描中位數由 12.63 秒降至 9.97 秒，musl 由 12.22 秒降至 9.77 秒。峰值記憶體依環境及掃描模式有增有減。詳見[重現指令與結果](benchmarks/languages.md)。
 
 ## 6. 合併、發布與回退
 
-**整合。** P0 已獨立發布。P1 至 P5 在同一條功能分支中按語言分開提交，附上不同範圍的測試。P6 保留四種語言的明確選用設定。一般 PR 只重播本機 fixture，手動 `test` 工作流勾選 `language_samples` 才會抓取外部專案。
+**整合。** P0 已獨立發布。P1 至 P5 在同一條功能分支中按語言分開提交，附上不同範圍的測試。P6 保留四種語言的明確選用設定。一般 PR 只重播本機 fixture，手動執行 `test` 或 `release` 時勾選 `language_samples` 才會抓取外部專案。
 
 **放行。** 合併前檢查 [CI](.github/workflows/ci.yml) 和 [發布演練](.github/workflows/release.yml)，版本與鎖檔須一致。經核准後才推送與 `Cargo.toml` 相符的標籤。標籤會觸發公開發版，若已配置 registry token 也會發布至 crates.io。三平台先驗證封裝、雜湊、損壞檔案拒裝與五個範例，再由 Linux 下載正式發行檔重驗。
 

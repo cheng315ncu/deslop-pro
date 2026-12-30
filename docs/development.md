@@ -46,7 +46,7 @@ python3 -B tests/languages/check.py target/release/deslop
 python3 -B benchmarks/test_languages.py
 ```
 
-The `test` workflow also accepts `language_samples=true` on a manual run. It fetches [pinned projects](../benchmarks/languages.toml) into the runner's temporary directory, repeats full and unchanged-revision scans three times and uploads `language-results.json`. A separate `scale-results.json` records time, peak RSS and coverage for the pinned ZeroClaw workspace. See the [scorecard](../benchmarks/languages.md) for reproduction and review criteria.
+Both `test` and `release` accept `language_samples=true` on a manual run. This option fetches [pinned projects](../benchmarks/languages.toml) into the runner's temporary directory, repeats full and unchanged-revision scans three times and uploads `language-results.json`. A separate `scale-results.json` records time, peak RSS and coverage for the pinned ZeroClaw workspace. See the [scorecard](../benchmarks/languages.md) for reproduction and review criteria.
 
 ## Guidance for coding agents
 
@@ -57,8 +57,7 @@ For a project using Deslop Pro, consider adding this to its `AGENTS.md`.
 ## Releases
 
 Run **Actions → release → Run workflow** to test CI and download the three
-archives and SHA-256 files without publishing. Pull requests changing the
-release workflow or installer also exercise packaging.
+archives and SHA-256 files without publishing. Each packaging job runs the grammar tests on its native target and exercises the installed CLI. The shared CI workflow skips its separate platform matrix during this rehearsal. Pull requests changing the release workflow or installer also exercise packaging.
 
 To publish, merge the version bump in `Cargo.toml` and `Cargo.lock` into
 `main`, then push a matching `v<version>` tag. CI installs each native archive, replays the TypeScript example and all four experimental language projects, and checks that a corrupt download leaves a working installation intact. It downloads and verifies the uploaded archives before publication. After publication, Linux CI installs the tagged release from GitHub and repeats all five examples. GitHub Releases receives

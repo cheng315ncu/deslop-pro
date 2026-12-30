@@ -100,6 +100,6 @@ Everything else stays advisory. Never refresh expected output solely to make CI 
 
 ## Keep it fast
 
-The [manual language benchmark](../benchmarks/languages.md) records wall time, peak RSS, line count and runner for a pinned ZeroClaw checkout. On a 4-vCPU Linux runner, a full scan of 1 million lines should take under 15 seconds and 1 GiB. One hosted run on 1.65 million Rust lines measured 14.25 seconds per million and 910.5 MiB for the full scan. Keep the target advisory until repeated runs on representative projects establish the variance. Track the two-revision comparison separately.
+The [manual language benchmark](../benchmarks/languages.md) records wall time, peak RSS, line count and runner for a pinned ZeroClaw checkout. On a 4-vCPU Linux runner, a full scan of 1 million lines should take under 15 seconds and 1 GiB. Two hosted runs on 1.65 million Rust lines measured 14.25 and 17.00 seconds per million, with full-scan peaks of 910.5 and 916.6 MiB. Keep the target advisory while measuring variance across machines and projects. Track the two-revision comparison separately.
 
 Do not build a cache or incremental analysis until a real repository misses the budget. Invalidation is risky because a changed file can close a cycle through unchanged ones. If a cache becomes necessary, require identical results to a full scan across edits, deletions, renames and manifest changes.
