@@ -4,7 +4,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/cheng315ncu/deslop-pro/main/install.sh | sh
 #
-# DESLOP_VERSION picks the release (`0.2.1`), the latest by default.
+# DESLOP_VERSION picks the release (for example `0.2.1`), the latest by default.
 # DESLOP_INSTALL_DIR is where the binary goes, `~/.local/bin` by default.
 
 # All in a function, so a download cut short runs nothing.

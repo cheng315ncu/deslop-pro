@@ -9,6 +9,8 @@ on:
       - 'install.sh'
       - 'tests/release-install.sh'
       - 'tests/fixtures/new_module_cycle/**'
+      - 'tests/fixtures/languages/**'
+      - 'tests/languages/**'
   push:
     tags: ['v*']
 
@@ -196,3 +198,4 @@ jobs:
           binary="$DESLOP_INSTALL_DIR/deslop"
           test "$("$binary" --version)" = "deslop $DESLOP_VERSION"
           tests/fixtures/new_module_cycle/replay.sh "$binary"
+          python3 -B tests/languages/check.py "$binary"

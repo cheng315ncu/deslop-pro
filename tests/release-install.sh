@@ -32,6 +32,7 @@ PATH="$tmp:$PATH" sh install.sh
 binary="$DESLOP_INSTALL_DIR/deslop"
 test "$("$binary" --version)" = "deslop $DESLOP_VERSION"
 tests/fixtures/new_module_cycle/replay.sh "$binary"
+python3 -B tests/languages/check.py "$binary"
 
 # A corrupt download must leave the working installation intact.
 printf x >> "$ASSETS/$ARCHIVE"
