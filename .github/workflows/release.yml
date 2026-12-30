@@ -3,6 +3,11 @@ name: release
 # Only a version tag can publish. Manual runs and release PRs test packaging.
 on:
   workflow_dispatch:
+    inputs:
+      language_samples:
+        description: Benchmark the experimental frontends and replay ZeroClaw on pinned revisions
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/release.yml'
@@ -44,6 +49,9 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: version
     uses: ./.github/workflows/ci.yml
+    with:
+      packaging: true
+      language_samples: ${{ github.event_name == 'workflow_dispatch' && inputs.language_samples }}
     # ci.yml's badge job asks for contents: write; it is skipped for tags, but a
     # called workflow may not ask for more than its caller grants.
     permissions:
@@ -90,6 +98,9 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Test the grammars on the release target
+        run: cargo test --release --locked --target ${{ matrix.target }} --test grammar
 
       - name: Package
         run: |
