@@ -444,6 +444,38 @@ fn deeply_nested_input_is_a_controlled_error_and_never_updates_allow() {
 }
 
 #[test]
+fn unselected_native_sources_and_unreachable_headers_cannot_abort_a_scan() {
+    let nested = format!(
+        "#include \"other.h\"\nint f(void) {{ return {}1{}; }}\n",
+        "(".repeat(512),
+        ")".repeat(512)
+    );
+    for (lang, other) in [("c", "cpp"), ("cpp", "c")] {
+        let main = format!("src/main.{lang}");
+        let root = repository(
+            &format!("native-isolation-{lang}"),
+            &[
+                (&main, "int main(void) { return 0; }\n"),
+                (&format!("src/unused.{other}"), &nested),
+                ("src/unused.h", &nested),
+            ],
+        );
+        let list = || run_without_path(&root, &["--lang", lang, "--list-files", "--json"]);
+        let clean = list();
+        assert_eq!(clean.code, Some(0), "{lang}: {}", clean.stderr);
+        let inventory: Value = serde_json::from_str(&clean.stdout).unwrap();
+        assert_eq!(inventory["count"], 1);
+        assert_eq!(inventory["files"][0]["path"], main);
+        assert!(clean.stderr.contains("unused.h"), "{}", clean.stderr);
+
+        write(&root, &main, "#include \"unused.h\"\n");
+        let included = list();
+        assert_eq!(included.code, Some(2), "{lang}: {}", included.stderr);
+        assert!(included.stderr.contains("unused.h") && included.stderr.contains("nesting"));
+    }
+}
+
+#[test]
 fn header_only_c_or_cpp_requires_a_language_and_cpp_headers_stay_cpp() {
     let root = repository("ambiguous-header", &[("public.h", "int f(void);\n")]);
     let both = run_without_path(&root, &["--lang", "c,cpp"]);

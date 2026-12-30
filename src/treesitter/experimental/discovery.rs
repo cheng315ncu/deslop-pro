@@ -1,5 +1,5 @@
 //! Read manifests and sources once, without running build tools or following links.
-use super::Source;
+use super::{Source, native::SourceKind};
 use crate::Error;
 use crate::model::Language;
 use std::path::{Path, PathBuf};
@@ -134,6 +134,7 @@ pub(super) fn collect(root: &Path, languages: &[Language]) -> Result<Sources, Er
             .extension()
             .and_then(|s| s.to_str())
             .unwrap_or_default();
+        let native_kind = native.then(|| SourceKind::from_path(&name)).flatten();
         let (group, language) = if languages.contains(&Language::Kotlin)
             && (ext == "kt" || kotlin_build(&name))
         {
@@ -143,16 +144,7 @@ pub(super) fn collect(root: &Path, languages: &[Language]) -> Result<Sources, Er
                 || ext == "dart" && !name.ends_with(".g.dart") && !name.ends_with(".freezed.dart"))
         {
             (&mut groups.dart, Language::Dart)
-        } else if native
-            && (matches!(
-                name.as_ref(),
-                "CMakeLists.txt"
-                    | "Makefile"
-                    | "makefile"
-                    | "GNUmakefile"
-                    | "compile_commands.json"
-            ) || matches!(ext, "c" | "cpp" | "cc" | "cxx" | "h" | "hpp" | "hh" | "hxx"))
-        {
+        } else if native_kind.is_some() {
             (&mut groups.native, Language::C)
         } else {
             continue;
@@ -161,8 +153,14 @@ pub(super) fn collect(root: &Path, languages: &[Language]) -> Result<Sources, Er
         if !include_directory(relative.parent().unwrap_or(Path::new("")), language) {
             continue;
         }
-        let bytes = std::fs::read(path)
-            .map_err(|e| Error::new(format!("cannot read `{}`: {e}", path.display())))?;
+        // Retain unselected native paths to distinguish a header-only package
+        // from one whose translation units belong to the other language.
+        let bytes = if native_kind.is_some_and(|kind| !kind.selected(languages)) {
+            Vec::new()
+        } else {
+            std::fs::read(path)
+                .map_err(|e| Error::new(format!("cannot read `{}`: {e}", path.display())))?
+        };
         group.push(Source {
             path: relative
                 .to_string_lossy()

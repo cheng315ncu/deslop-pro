@@ -116,6 +116,34 @@ pub(super) enum SourceKind {
     CompileCommands,
 }
 
+impl SourceKind {
+    pub(super) fn from_path(path: &str) -> Option<SourceKind> {
+        let file_name = path.rsplit('/').next().unwrap_or(path);
+        match file_name {
+            "CMakeLists.txt" => return Some(SourceKind::CMakeLists),
+            "Makefile" | "makefile" | "GNUmakefile" => return Some(SourceKind::Makefile),
+            "compile_commands.json" => return Some(SourceKind::CompileCommands),
+            _ => {}
+        }
+        let (_, ext) = file_name.rsplit_once('.')?;
+        match ext {
+            "c" => Some(SourceKind::CSource),
+            "cc" | "cpp" | "cxx" => Some(SourceKind::CppSource),
+            "hh" | "hpp" | "hxx" => Some(SourceKind::CppHeader),
+            "h" => Some(SourceKind::PlainHeader),
+            _ => None,
+        }
+    }
+
+    pub(super) fn selected(self, languages: &[Language]) -> bool {
+        match self {
+            Self::CSource => languages.contains(&Language::C),
+            Self::CppSource | Self::CppHeader => languages.contains(&Language::Cpp),
+            _ => true,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct PackageInfo {
     pub(super) name: String,

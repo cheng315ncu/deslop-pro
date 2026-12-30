@@ -21,7 +21,7 @@ pub(super) fn discover<'a>(
     let mut nested_roots: BTreeSet<String> = BTreeSet::new();
 
     for source in files {
-        let Some(kind) = classify_path(&source.path) else {
+        let Some(kind) = SourceKind::from_path(&source.path) else {
             continue;
         };
         if kind == SourceKind::CMakeLists {
@@ -137,43 +137,13 @@ pub(super) fn discover<'a>(
         }
     }
 
-    // Scan includes once per candidate file so reachability uses the real AST.
-    let mut parsers = extract::Parsers::new()?;
-    let mut cand_includes: Vec<Vec<IncludeRef>> = Vec::with_capacity(candidates.len());
-    for &(source, kind, _) in &candidates {
-        let scan_lang = match kind {
-            SourceKind::CSource => FileLang::C,
-            SourceKind::CppSource | SourceKind::CppHeader => FileLang::Cpp,
-            SourceKind::PlainHeader => {
-                if want_cpp && !want_c {
-                    FileLang::Cpp
-                } else {
-                    FileLang::C
-                }
-            }
-            _ => unreachable!(),
-        };
-        let mut incs = extract::scan_includes(&mut parsers, source, scan_lang)?;
-        // Plain headers may include C++-guarded headers using `#ifdef __cplusplus extern "C"`.
-        if kind == SourceKind::PlainHeader
-            && want_c
-            && want_cpp
-            && source.text.contains("__cplusplus")
-        {
-            let cpp_incs = extract::scan_includes(&mut parsers, source, FileLang::Cpp)?;
-            for inc in cpp_incs {
-                if let Some(old) = incs
-                    .iter_mut()
-                    .find(|old| old.path == inc.path && old.quoted == inc.quoted)
-                {
-                    old.in_extern_c |= inc.in_extern_c;
-                } else {
-                    incs.push(inc);
-                }
-            }
-        }
-        cand_includes.push(incs);
-    }
+    let mut includes = IncludeIndex {
+        candidates: &candidates,
+        parsed: vec![None; candidates.len()],
+        parsers: extract::Parsers::new()?,
+        want_c,
+        want_cpp,
+    };
 
     let mut seen_by_c = vec![false; candidates.len()];
     let mut seen_by_cpp = vec![false; candidates.len()];
@@ -212,15 +182,8 @@ pub(super) fn discover<'a>(
         }
     }
 
-    let effective_incs = propagate_header_includes(
-        &candidates,
-        &cand_includes,
-        &packages,
-        &path_to_cand,
-        &per_file_includes,
-        want_c,
-        want_cpp,
-    );
+    let effective_incs =
+        propagate_header_includes(&mut includes, &packages, &path_to_cand, &per_file_includes)?;
 
     // BFS transitive include reachability within each package.
     while let Some((idx, lang)) = queue.pop_front() {
@@ -228,7 +191,7 @@ pub(super) fn discover<'a>(
         let file_incs = effective_incs[idx].as_slice();
         let pkg_incs = packages[pkg].include_dirs.as_slice();
         let pkg_root = &packages[pkg].root;
-        for inc in &cand_includes[idx] {
+        for inc in includes.get(idx)? {
             let Some(target_path) =
                 resolve_include_path(&source.path, inc, file_incs, pkg_incs, pkg_root, |p| {
                     path_to_cand
@@ -256,10 +219,14 @@ pub(super) fn discover<'a>(
     // Build final deterministic list of analyzed physical files (sorted by path).
     let mut selected: Vec<DiscoveredFile<'a>> = Vec::new();
     let mut cand_to_final: Vec<Option<usize>> = vec![None; candidates.len()];
+    let mut skipped_headers = Vec::new();
     for (idx, &(source, kind, pkg)) in candidates.iter().enumerate() {
         let c = seen_by_c[idx];
         let cpp = seen_by_cpp[idx];
         if !c && !cpp {
+            if kind == SourceKind::PlainHeader && pkg_has_concrete[pkg] {
+                skipped_headers.push(source.path.as_str());
+            }
             continue;
         }
         let primary_lang = match kind {
@@ -292,6 +259,17 @@ pub(super) fn discover<'a>(
         });
     }
 
+    if let Some(first) = skipped_headers.first() {
+        let count = skipped_headers.len();
+        let noun = if count == 1 { "header" } else { "headers" };
+        warnings.push((
+            (*first).to_owned(),
+            format!(
+                "skipped {count} .h {noun} with no include path from a selected translation unit"
+            ),
+        ));
+    }
+
     // Resolve include directives to final file indices (using the same package boundary).
     let final_path_map: BTreeMap<&str, usize> = selected
         .iter()
@@ -307,8 +285,9 @@ pub(super) fn discover<'a>(
         let from_path = &selected[final_idx].source.path;
         let file_incs = &selected[final_idx].per_file_includes;
         let pkg_incs = &packages[pkg].include_dirs;
-        let mut resolved_incs = Vec::with_capacity(cand_includes[idx].len());
-        for inc in &cand_includes[idx] {
+        let directives = includes.get(idx)?;
+        let mut resolved_incs = Vec::with_capacity(directives.len());
+        for inc in directives {
             let target = resolve_include_path(from_path, inc, file_incs, pkg_incs, pkg_root, |p| {
                 final_path_map
                     .get(p)
@@ -329,24 +308,6 @@ pub(super) fn discover<'a>(
         packages,
         files: selected,
     })
-}
-
-pub(super) fn classify_path(path: &str) -> Option<SourceKind> {
-    let file_name = path.rsplit('/').next().unwrap_or(path);
-    match file_name {
-        "CMakeLists.txt" => return Some(SourceKind::CMakeLists),
-        "Makefile" | "makefile" | "GNUmakefile" => return Some(SourceKind::Makefile),
-        "compile_commands.json" => return Some(SourceKind::CompileCommands),
-        _ => {}
-    }
-    let (_, ext) = file_name.rsplit_once('.')?;
-    match ext {
-        "c" => Some(SourceKind::CSource),
-        "cc" | "cpp" | "cxx" => Some(SourceKind::CppSource),
-        "hh" | "hpp" | "hxx" => Some(SourceKind::CppHeader),
-        "h" => Some(SourceKind::PlainHeader),
-        _ => None,
-    }
 }
 
 pub(super) fn parent_dir(path: &str) -> &str {
@@ -501,15 +462,65 @@ where
     None
 }
 
+// A path is needed to establish package boundaries even when its language is
+// not selected. Only parse sources reached from an enabled translation unit.
+struct IncludeIndex<'a> {
+    candidates: &'a [(&'a Source, SourceKind, usize)],
+    parsed: Vec<Option<Vec<IncludeRef>>>,
+    parsers: extract::Parsers,
+    want_c: bool,
+    want_cpp: bool,
+}
+
+impl IncludeIndex<'_> {
+    fn get(&mut self, idx: usize) -> Result<&[IncludeRef], crate::Error> {
+        let slot = &mut self.parsed[idx];
+        if let Some(parsed) = slot {
+            return Ok(parsed);
+        }
+        let (source, kind, _) = self.candidates[idx];
+        let scan_lang = match kind {
+            SourceKind::CSource => FileLang::C,
+            SourceKind::CppSource | SourceKind::CppHeader => FileLang::Cpp,
+            SourceKind::PlainHeader => {
+                if self.want_cpp && !self.want_c {
+                    FileLang::Cpp
+                } else {
+                    FileLang::C
+                }
+            }
+            _ => unreachable!(),
+        };
+        let mut incs = extract::scan_includes(&mut self.parsers, source, scan_lang)?;
+        // Plain headers may include C++-guarded headers using `#ifdef __cplusplus extern "C"`.
+        if kind == SourceKind::PlainHeader
+            && self.want_c
+            && self.want_cpp
+            && source.text.contains("__cplusplus")
+        {
+            let cpp_incs = extract::scan_includes(&mut self.parsers, source, FileLang::Cpp)?;
+            for inc in cpp_incs {
+                if let Some(old) = incs
+                    .iter_mut()
+                    .find(|old| old.path == inc.path && old.quoted == inc.quoted)
+                {
+                    old.in_extern_c |= inc.in_extern_c;
+                } else {
+                    incs.push(inc);
+                }
+            }
+        }
+        Ok(slot.insert(incs))
+    }
+}
+
 fn propagate_header_includes(
-    candidates: &[(&Source, SourceKind, usize)],
-    cand_includes: &[Vec<IncludeRef>],
+    includes: &mut IncludeIndex<'_>,
     packages: &[PackageInfo],
     path_to_cand: &BTreeMap<&str, usize>,
     per_file_includes: &BTreeMap<String, Vec<String>>,
-    want_c: bool,
-    want_cpp: bool,
-) -> Vec<Vec<String>> {
+) -> Result<Vec<Vec<String>>, crate::Error> {
+    let candidates = includes.candidates;
     let mut effective: Vec<Option<Vec<String>>> = candidates
         .iter()
         .map(|&(source, kind, _)| {
@@ -523,10 +534,10 @@ fn propagate_header_includes(
         })
         .collect();
     if per_file_includes.is_empty() {
-        return effective
+        return Ok(effective
             .into_iter()
             .map(Option::unwrap_or_default)
-            .collect();
+            .collect());
     }
     // Intersect include dirs across all reaching enabled parents so shared
     // headers never union unrelated TUs' `-I` paths.
@@ -540,9 +551,9 @@ fn propagate_header_includes(
     while let Some(idx) = pending.pop_front() {
         let (source, kind, pkg) = candidates[idx];
         let enabled = match kind {
-            SourceKind::CSource => want_c,
-            SourceKind::CppSource | SourceKind::CppHeader => want_cpp,
-            SourceKind::PlainHeader => want_c || want_cpp,
+            SourceKind::CSource => includes.want_c,
+            SourceKind::CppSource | SourceKind::CppHeader => includes.want_cpp,
+            SourceKind::PlainHeader => includes.want_c || includes.want_cpp,
             _ => false,
         };
         if !enabled {
@@ -553,7 +564,7 @@ fn propagate_header_includes(
         };
         let pkg_incs = &packages[pkg].include_dirs;
         let pkg_root = &packages[pkg].root;
-        for inc in &cand_includes[idx] {
+        for inc in includes.get(idx)? {
             let Some(target_path) =
                 resolve_include_path(&source.path, inc, &src_incs, pkg_incs, pkg_root, |p| {
                     path_to_cand
@@ -583,10 +594,10 @@ fn propagate_header_includes(
             pending.push_back(ti);
         }
     }
-    effective
+    Ok(effective
         .into_iter()
         .map(Option::unwrap_or_default)
-        .collect()
+        .collect())
 }
 
 fn dedup_preserve_order(items: &mut Vec<String>) {
