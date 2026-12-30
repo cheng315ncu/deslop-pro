@@ -1,6 +1,7 @@
-"""Draws the README figures, one before/after SVG per lint. Run from this directory: python3 figures.py"""
+"""Regenerate the SVG illustrations beside this script."""
 import math
 from html import escape
+from pathlib import Path
 
 STYLE = '''  <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: #1f2328; }
@@ -122,7 +123,7 @@ def border(n, tx, ty, gap):
 def write(name, label, before, after):
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 {HEIGHT}" width="800" height="{HEIGHT}" role="img" aria-label="{label}">\n'
            + STYLE + FRAME + '  <!-- Before -->\n' + before.svg() + '  <!-- After -->\n' + after.svg() + '</svg>\n')
-    open(name + '.svg', 'w').write(svg)
+    Path(__file__).with_name(name + '.svg').write_text(svg, encoding='utf-8')
 
 
 # Red fill marks what the report names: modules in module-cycle, things in tangle,
