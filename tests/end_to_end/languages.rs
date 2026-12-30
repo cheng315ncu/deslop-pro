@@ -120,6 +120,28 @@ fn kotlin_alias_uses_a_package_not_a_source_directory() {
 }
 
 #[test]
+fn c_calls_through_headers_not_includes_make_a_cycle() {
+    cycle(
+        "c",
+        &[
+            ("a/a.h", "int submit(void);\n"),
+            (
+                "a/a.c",
+                "#include \"../b/b.h\"\nint submit(void) { return price(); }\n",
+            ),
+            ("b/b.h", "int price(void);\n"),
+            (
+                "b/b.c",
+                "#include \"../a/a.h\"\nint price(void) { return 1; }\n",
+            ),
+        ],
+        "b/b.c",
+        "#include \"../a/a.h\"\nint price(void) { return submit(); }\n",
+        2,
+    );
+}
+
+#[test]
 fn cpp_namespaced_calls_across_directories() {
     cycle(
         "c++",
@@ -140,6 +162,87 @@ fn cpp_namespaced_calls_across_directories() {
         "#include \"../a/a.hpp\"\nnamespace shop { int price() { return shop::submit(); } }\n",
         2,
     );
+}
+
+#[test]
+fn conditional_c_definitions_do_not_bind_to_another_platform() {
+    // A platform-specific implementation can disappear from the extracted
+    // declarations inside a conditional or a recovered parse-error node.
+    // The other implementation still isn't a unique definition.
+    let root = repository(
+        "native-multiple-platforms",
+        &[
+            ("unix/api.h", "int stop(void);\n"),
+            ("win/api.h", "int close_tty(void);\n"),
+            (
+                "unix/loop.c",
+                "#include \"api.h\"\nint close_tty(void) { return stop(); }\n",
+            ),
+            (
+                "win/loop.c",
+                "#include \"api.h\"\nint stop(void) { return close_tty(); }\n",
+            ),
+            (
+                "unix/async.c",
+                "#if PLATFORM\nint stop(void) { return 0; }\n#endif\n",
+            ),
+            (
+                "win/tty.c",
+                "#if PLATFORM\nint close_tty(void) { return 0; }\n#endif\n",
+            ),
+        ],
+    );
+    assert_eq!(scan(&root, "c", "module-cycle", 0)["count"], 0);
+}
+
+#[test]
+fn header_only_c_or_cpp_requires_a_language_and_cpp_headers_stay_cpp() {
+    let root = repository("ambiguous-header", &[("public.h", "int f(void);\n")]);
+    let both = run_without_path(&root, &["--lang", "c,cpp"]);
+    assert_eq!(both.code, Some(2));
+    assert!(both.stderr.contains("--lang c") && both.stderr.contains("--lang cpp"));
+    for lang in ["c", "cpp"] {
+        let files = run_without_path(&root, &["--lang", lang, "--list-files"]);
+        assert_eq!(files.code, Some(0));
+        assert_eq!(files.stdout, "public.h\n");
+    }
+    write(&root, "api.hpp", "#include \"public.h\"\n");
+    let files = run_without_path(&root, &["--lang", "c,cpp", "--list-files", "--json"]);
+    assert_eq!(files.code, Some(0), "{}", files.stderr);
+    let value: Value = serde_json::from_str(&files.stdout).unwrap();
+    assert_eq!(value["count"], 2);
+    assert!(
+        value["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["language"] == "cpp")
+    );
+}
+
+#[test]
+fn compile_database_paths_follow_long_and_cyclic_header_chains() {
+    let root = repository(
+        "long-includes",
+        &[
+            (
+                "compile_commands.json",
+                r#"[{"directory":"/repo/build","file":"/repo/main.c","arguments":["cc","-I../inc","-c","/repo/main.c"]}]"#,
+            ),
+            ("main.c", "#include <h0.h>\nint main(void) {return 0;}\n"),
+        ],
+    );
+    for n in 0..40 {
+        write(
+            &root,
+            &format!("inc/h{n}.h"),
+            &format!("#include <h{}.h>\n", (n + 1) % 40),
+        );
+    }
+    let files = run_without_path(&root, &["--lang=c", "--list-files"]);
+    assert_eq!(files.code, Some(0), "{}", files.stderr);
+    assert_eq!(files.stdout.lines().count(), 41);
+    assert_eq!(scan(&root, "c", "module-cycle", 0)["count"], 0);
 }
 
 #[test]
