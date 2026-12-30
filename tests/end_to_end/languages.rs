@@ -584,6 +584,15 @@ fn a_mixed_request_reports_skips_and_never_claims_empty_coverage() {
     let empty = run_without_path(&root, &["--lang=kt,dart", "--rule=tangle", "--json"]);
     assert_eq!(empty.code, Some(2));
     assert!(empty.stdout.is_empty());
+
+    // A comparison should reject the same invalid selection before invoking Git.
+    let compared = run_without_path(
+        &root,
+        &["--lang=kt,dart", "--rule=tangle", "--json", "--base=HEAD"],
+    );
+    assert_eq!(compared.code, empty.code);
+    assert_eq!(compared.stderr, empty.stderr);
+    assert!(compared.stdout.is_empty());
 }
 
 #[test]

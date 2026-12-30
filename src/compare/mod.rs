@@ -46,33 +46,54 @@ pub struct Comparison {
     pub fixed_allowed: usize,
 }
 
-impl Comparison {
-    pub fn new(
-        request: &Request,
-        revision: &str,
-        model: &Model,
-        selection: &Selection,
-    ) -> Result<Comparison, Error> {
-        Checkout::with(request.root, revision, |checkout| {
-            Comparison::with_base(request, revision, model, selection, checkout)
+/// The working tree facts needed after its full model has been released.
+pub struct Head<'a> {
+    request: Request<'a>,
+    side: Side,
+    findings: Vec<Diagnostic>,
+    scoped: Option<HashSet<(Lint, String)>>,
+    allow: AllowList,
+    fixed_allowed: usize,
+}
+
+impl<'a> Request<'a> {
+    pub fn check_head(self, model: &Model, selection: &Selection) -> Result<Head<'a>, Error> {
+        let allow = self
+            .allow
+            .map(AllowList::read)
+            .transpose()?
+            .unwrap_or_default();
+        // A finding can move into the scope from outside it, so match the
+        // whole head before filtering to the requested scope.
+        let findings = selection.check_everywhere();
+        let in_scope = selection.has_scope().then(|| selection.check());
+        let fixed_allowed = allow.fixed_count(in_scope.as_ref().unwrap_or(&findings), selection);
+        let scoped = in_scope.map(|found| found.iter().map(identity).collect());
+        Ok(Head {
+            side: side(self.root, model),
+            request: self,
+            findings,
+            scoped,
+            allow,
+            fixed_allowed,
+        })
+    }
+}
+
+impl Head<'_> {
+    pub fn compare(self, revision: &str) -> Result<Comparison, Error> {
+        Checkout::with(self.request.root, revision, |checkout| {
+            self.with_base(revision, checkout)
         })
     }
 
-    fn with_base(
-        request: &Request,
-        revision: &str,
-        model: &Model,
-        selection: &Selection,
-        checkout: &Checkout,
-    ) -> Result<Comparison, Error> {
-        let allow = request.allow.map(AllowList::read).transpose()?;
-        let allow = allow.unwrap_or_default();
+    fn with_base(self, revision: &str, checkout: &Checkout) -> Result<Comparison, Error> {
+        let request = self.request;
         let base_allow = match request.allow.and_then(|path| checkout.base_path(path)) {
             Some(path) => AllowList::read_if_present(&path)?,
             None => AllowList::default(),
         };
-        let head_side = side(request.root, model);
-        checkout.link_dependencies(request.root, &directories(&head_side))?;
+        checkout.link_dependencies(request.root, &directories(&self.side))?;
 
         // Without a workspace there yet, all that the head has is new.
         let base =
@@ -87,24 +108,18 @@ impl Comparison {
                 .map(|scoped| scoped.check().iter().map(identity).collect())
                 .unwrap_or_default()
         });
-        let mut changes = Changes::new(head_side, side(&checkout.root, &base))?;
+        let mut changes = Changes::new(self.side, side(&checkout.root, &base))?;
         drop(base_selection);
         drop(base);
 
-        // A finding can move into the scope from outside it, so the whole head
-        // is matched first.
-        let mut head = selection.check_everywhere();
+        let mut head = self.findings;
         let matched = matching::matched(&mut changes, &mut head, found, &dependencies)?;
-        let in_scope = selection.has_scope().then(|| selection.check());
-        let fixed_allowed = allow.fixed_count(in_scope.as_ref().unwrap_or(&head), selection);
-        let scoped: Option<HashSet<(Lint, String)>> =
-            in_scope.map(|found| found.iter().map(identity).collect());
         let is_chosen = |chosen: &Option<HashSet<(Lint, String)>>, d: &Diagnostic| {
             chosen.as_ref().is_none_or(|set| set.contains(&identity(d)))
         };
         let (mut new, mut existing) = (Vec::new(), Vec::new());
         for (diagnostic, is_new) in head.into_iter().zip(matched.is_new) {
-            if is_chosen(&scoped, &diagnostic) {
+            if is_chosen(&self.scoped, &diagnostic) {
                 let side = if is_new { &mut new } else { &mut existing };
                 side.push(diagnostic);
             }
@@ -112,6 +127,7 @@ impl Comparison {
         let mut resolved = matched.resolved;
         resolved.retain(|diagnostic| is_chosen(&concerned, diagnostic));
 
+        let allow = self.allow;
         let (added, exceptions) = allow.added_since(&base_allow);
         let (excepted, new) = new
             .into_iter()
@@ -124,7 +140,7 @@ impl Comparison {
             resolved,
             excepted,
             exceptions,
-            fixed_allowed,
+            fixed_allowed: self.fixed_allowed,
         };
         for diagnostic in &mut comparison.new {
             report_unexcepted(diagnostic, &allow, &added);

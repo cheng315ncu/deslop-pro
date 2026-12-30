@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use allow::AllowList;
-use compare::{Comparison, Request};
+use compare::Request;
 use configuration::Configuration;
 use format::Report;
 use lint::Lint;
@@ -386,7 +386,11 @@ fn run(options: Options) -> Result<bool, Error> {
                 configuration: &options.configuration,
                 allow: options.allow.as_deref(),
             };
-            let comparison = Comparison::new(&request, revision, &model, &selection)?;
+            let head = request.check_head(&model, &selection)?;
+            // Keep only the data needed for matching while building the base.
+            drop(selection);
+            drop(model);
+            let comparison = head.compare(revision)?;
             Report::compared(root, comparison, allow_path)
         }
         None => checked(root, &options, &selection, allow_path)?,
