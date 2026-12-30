@@ -20,6 +20,12 @@ theme's fallback value to a call to `draw(depth - 1)`. The full scan must
 now find two cycles and `--base main` must find one, anchored on that call.
 After reverting, the comparison must be clean.
 
+The final replay combines the four projects into one 24-file workspace.
+It checks four existing cycles and four new ones. A partial language update
+must keep the other languages' allow entries. The mixed comparison, allow
+file and SARIF report must identify the same four changes at their physical
+call sites.
+
 The script clears PATH for every scan that does not require Git. An empty
 inventory, an extra finding, a misplaced line or a crash fails the replay.
 CI runs it with a local build and the release workflow runs it with the
