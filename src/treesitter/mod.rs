@@ -87,17 +87,33 @@ pub fn is_workspace(root: &Path, languages: &[Language]) -> bool {
     !frontends(root, languages).is_empty()
 }
 
+/// New frontends can require explicit selection until they pass the mixed-workspace tests.
+fn selected(language: Language, requested: &[Language], auto_detect: bool) -> bool {
+    if requested.is_empty() {
+        auto_detect
+    } else {
+        requested.contains(&language)
+    }
+}
+
 fn frontends(root: &Path, languages: &[Language]) -> Vec<Box<dyn LanguageFrontend>> {
-    let all: [Box<dyn LanguageFrontend>; 4] = [
-        Box::new(RustFrontend),
-        Box::new(TypeScriptFrontend::new()),
-        Box::new(GoFrontend),
-        Box::new(PythonFrontend),
-    ];
-    all.into_iter()
-        .filter(|frontend| {
-            (languages.is_empty() || languages.contains(&frontend.language()))
-                && frontend.detect(root)
+    Language::ALL
+        .iter()
+        .copied()
+        .filter_map(|language| {
+            let auto_detect = match language {
+                Language::Rust | Language::TypeScript | Language::Go | Language::Python => true,
+            };
+            if !selected(language, languages, auto_detect) {
+                return None;
+            }
+            let frontend: Box<dyn LanguageFrontend> = match language {
+                Language::Rust => Box::new(RustFrontend),
+                Language::TypeScript => Box::new(TypeScriptFrontend::new()),
+                Language::Go => Box::new(GoFrontend),
+                Language::Python => Box::new(PythonFrontend),
+            };
+            frontend.detect(root).then_some(frontend)
         })
         .collect()
 }
@@ -187,4 +203,21 @@ fn declares_uv_workspace(manifest: &Path) -> bool {
                 .is_some()
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_only_frontends_require_their_language_flag() {
+        assert!(!selected(Language::Rust, &[], false));
+        assert!(selected(Language::Rust, &[], true));
+        assert!(!selected(Language::Rust, &[Language::Go], true));
+        assert!(selected(
+            Language::Rust,
+            &[Language::Go, Language::Rust],
+            false
+        ));
+    }
 }

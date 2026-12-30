@@ -17,16 +17,23 @@ pub enum Language {
 }
 
 impl Language {
+    pub const ALL: &[Language] = &[
+        Language::Rust,
+        Language::TypeScript,
+        Language::Go,
+        Language::Python,
+    ];
+
     /// The language `name` writes: its name, or the alias a flag or a file
     /// extension uses.
     pub fn parse(name: &str) -> Option<Language> {
-        match name.to_ascii_lowercase().as_str() {
-            "rust" | "rs" => Some(Language::Rust),
-            "typescript" | "ts" | "javascript" | "js" => Some(Language::TypeScript),
-            "go" | "golang" => Some(Language::Go),
-            "python" | "py" => Some(Language::Python),
-            _ => None,
-        }
+        Language::ALL.iter().copied().find(|language| {
+            name.eq_ignore_ascii_case(language.name())
+                || language
+                    .aliases()
+                    .iter()
+                    .any(|alias| name.eq_ignore_ascii_case(alias))
+        })
     }
 
     pub fn name(self) -> &'static str {
@@ -35,6 +42,16 @@ impl Language {
             Language::TypeScript => "typescript",
             Language::Go => "go",
             Language::Python => "python",
+        }
+    }
+
+    /// Alternative names accepted by flags and file extensions.
+    pub fn aliases(self) -> &'static [&'static str] {
+        match self {
+            Language::Rust => &["rs"],
+            Language::TypeScript => &["ts", "javascript", "js"],
+            Language::Go => &["golang"],
+            Language::Python => &["py"],
         }
     }
 
@@ -586,6 +603,25 @@ pub mod tests {
         pub fn read(&mut self, holder: ItemId, item: ItemId) {
             self.refer(holder, item);
             self.model.references.last_mut().expect("just added").copies = true;
+        }
+    }
+
+    #[test]
+    fn language_names_and_aliases_round_trip_case_insensitively() {
+        let mut seen = std::collections::HashSet::new();
+        for &language in Language::ALL {
+            let name = language.name();
+            assert!(seen.insert(name), "duplicate language name `{name}`");
+            assert_eq!(Language::parse(name), Some(language));
+            assert_eq!(Language::parse(&name.to_ascii_uppercase()), Some(language));
+            for &alias in language.aliases() {
+                assert!(seen.insert(alias), "duplicate language alias `{alias}`");
+                assert_eq!(Language::parse(alias), Some(language));
+                assert_eq!(Language::parse(&alias.to_ascii_uppercase()), Some(language));
+            }
+        }
+        for unknown in ["", "cobol", "tsx", "mjs"] {
+            assert_eq!(Language::parse(unknown), None, "{unknown}");
         }
     }
 }
