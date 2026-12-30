@@ -7,6 +7,8 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - 'install.sh'
+      - 'tests/release-install.sh'
+      - 'tests/fixtures/new_module_cycle/**'
   push:
     tags: ['v*']
 
@@ -49,7 +51,7 @@ jobs:
     name: build ${{ matrix.target }}
     needs: version
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           # musl: static binaries that run on any Linux distribution.
@@ -87,15 +89,14 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Smoke test release binary
-        run: |
-          binary=target/${{ matrix.target }}/release/deslop
-          test "$("$binary" --version)" = "deslop ${{ needs.version.outputs.version }}"
       - name: Package
         run: |
           tar -czf "$ARCHIVE" LICENSE -C target/${{ matrix.target }}/release deslop
           shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
           shasum -a 256 -c "$ARCHIVE.sha256"
+
+      - name: Install archive, replay example and reject corrupt downloads
+        run: sh tests/release-install.sh "${{ needs.version.outputs.version }}" "$ARCHIVE"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -152,3 +153,25 @@ jobs:
             --verify-tag \
             --title "$GITHUB_REF_NAME" \
             --generate-notes
+
+  verify:
+    name: Verify published installer and README example
+    needs: [version, github]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the tagged release and run the example
+        env:
+          DESLOP_VERSION: ${{ needs.version.outputs.version }}
+          DESLOP_INSTALL_DIR: ${{ runner.temp }}/bin
+        run: |
+          for delay in 0 5 15 30; do
+            sleep "$delay"
+            if sh install.sh; then break; fi
+          done
+          binary="$DESLOP_INSTALL_DIR/deslop"
+          test "$("$binary" --version)" = "deslop $DESLOP_VERSION"
+          tests/fixtures/new_module_cycle/replay.sh "$binary"
