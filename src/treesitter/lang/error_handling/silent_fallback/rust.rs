@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::super::error_rust::{called, method, result_type, trace_result};
 use tree_sitter::Node;
 
 use super::{Finding, children, literal, returned, text};
@@ -36,105 +37,19 @@ fn declared_results<'a>(nodes: &[Node<'_>], source: &'a str) -> Declared<'a> {
     declared
 }
 
-fn result_type(ty: &str) -> bool {
-    ty.split('<')
-        .next()
-        .is_some_and(|head| head.rsplit("::").next() == Some("Result"))
-}
-
-fn called(node: Node<'_>) -> Option<Node<'_>> {
-    if node.kind() != "call_expression" {
-        return None;
-    }
-    let callee = node.child_by_field_name("function")?;
-    if callee.kind() == "generic_function" {
-        callee.child_by_field_name("function")
-    } else {
-        Some(callee)
-    }
-}
-
-fn method<'a, 's>(node: Node<'a>, source: &'s str) -> Option<(Node<'a>, &'s str)> {
-    let callee = called(node)?;
-    Some((
-        callee.child_by_field_name("value")?,
-        text(callee.child_by_field_name("field")?, source),
-    ))
-}
-
 fn known_result(node: Node<'_>, names: &Declared<'_>, source: &str) -> bool {
-    if let Some((receiver, name)) = method(node, source) {
-        return match name {
-            // `parse::<T>()` names its target, as only `str::parse` does.
-            "parse" => {
-                !names.own_parse
-                    || node
+    trace_result(
+        node,
+        source,
+        |call, _, name| {
+            name == "parse"
+                && (!names.own_parse
+                    || call
                         .child_by_field_name("function")
-                        .is_some_and(|callee| callee.kind() == "generic_function")
-            }
-            "map" | "map_err" | "and_then" | "or_else" | "inspect" | "inspect_err" => {
-                known_result(receiver, names, source)
-            }
-            _ => false,
-        };
-    }
-    if let Some(callee) = called(node) {
-        let target = text(callee, source)
-            .strip_prefix("std::")
-            .unwrap_or_else(|| text(callee, source));
-        return names.results.contains(target)
-            || matches!(
-                target,
-                "Ok" | "Err"
-                    | "fs::write"
-                    | "fs::read"
-                    | "fs::read_to_string"
-                    | "fs::remove_file"
-                    | "fs::metadata"
-                    | "fs::create_dir"
-                    | "fs::create_dir_all"
-                    | "fs::remove_dir_all"
-                    | "File::open"
-                    | "File::create"
-                    | "from_utf8"
-                    | "str::from_utf8"
-                    | "String::from_utf8"
-                    | "env::var"
-            );
-    }
-
-    if node.kind() != "identifier" {
-        return false;
-    }
-    let name = text(node, source);
-    let Some(block) = enclosing_block(node) else {
-        return false;
-    };
-    children(block)
-        .into_iter()
-        .rev()
-        .filter(|decl| decl.start_byte() < node.start_byte() && decl.kind() == "let_declaration")
-        .find(|decl| {
-            decl.child_by_field_name("pattern")
-                .is_some_and(|pat| text(pat, source) == name)
-        })
-        .is_some_and(|decl| {
-            decl.child_by_field_name("type")
-                .is_some_and(|ty| result_type(text(ty, source)))
-                || decl.child_by_field_name("value").is_some_and(|value| {
-                    called(value).is_some() && known_result(value, names, source)
-                })
-        })
-}
-
-fn enclosing_block(mut node: Node<'_>) -> Option<Node<'_>> {
-    while let Some(parent) = node.parent() {
-        if parent.kind() == "block" {
-            return Some(parent);
-        }
-        node = parent;
-    }
-    None
+                        .is_some_and(|callee| callee.kind() == "generic_function"))
+        },
+        |_, _, target| names.results.contains(target) || target == "env::var",
+    )
 }
 
 fn err_pattern(node: Node<'_>, source: &str) -> bool {
@@ -187,12 +102,20 @@ fn default_value(node: Node<'_>, source: &str) -> bool {
         .is_some_and(|args| children(args).is_empty())
 }
 
-fn erased_result(node: Node<'_>, known: &Declared<'_>, source: &str) -> bool {
-    method(node, source).is_some_and(|(receiver, name)| match name {
-        "ok" => known_result(receiver, known, source),
-        "map" | "and_then" | "or_else" | "inspect" => erased_result(receiver, known, source),
-        _ => false,
-    })
+fn erased_result(mut node: Node<'_>, known: &Declared<'_>, source: &str) -> bool {
+    while let Some((receiver, name)) = method(node, source) {
+        match name {
+            "ok" => return known_result(receiver, known, source),
+            "map" | "and_then" | "or_else" | "inspect" => {
+                if receiver.id() == node.id() {
+                    return false;
+                }
+                node = receiver;
+            }
+            _ => return false,
+        }
+    }
+    false
 }
 
 pub(super) fn find<'a>(nodes: &[Node<'a>], source: &str) -> Vec<Finding<'a>> {

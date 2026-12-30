@@ -286,3 +286,6 @@ mod error_sites;
 
 #[path = "error_handling/go.rs"]
 mod error_go;
+
+#[path = "error_handling/rust.rs"]
+mod error_rust;
