@@ -63,11 +63,21 @@ struct Options {
 
 fn usage() -> String {
     let lints = lint_names();
+    let languages = Language::ALL
+        .iter()
+        .map(|lang| lang.name())
+        .collect::<Vec<_>>()
+        .join("|");
+    let aliases = Language::ALL
+        .iter()
+        .map(|lang| format!("{} ({})", lang.name(), lang.aliases().join(", ")))
+        .collect::<Vec<_>>()
+        .join("\n                               ");
     format!(
         "\
 usage: {TOOL} [crate_or_mod] [--base <revision>] [--rule <rule>]
        [--allow <path>] [--update-allow <path>]
-       [--lang <rust|typescript|go|python>] [--target <triple>]
+       [--lang <{languages}>] [--target <triple>]
        [-F, --features <features>] [--all-features] [--no-default-features]
        [--json | --sarif]
 
@@ -83,10 +93,8 @@ options:
   --allow <path>               suppress listed existing debt; new errors still fail
   --update-allow <path>        write current diagnostics to <path>; entries outside
                                the chosen crate, rules and languages stay
-  --lang <lang>                read only this language: `rust`, `typescript`
-                               (`ts`, `js`, `javascript`), `go`, or `python`
-                               (`py`); may be given more than once; the default
-                               reads every language found
+  --lang <lang>                limit the scan to the selected languages (repeatable)
+                               {aliases}
   --json                       write diagnostics as JSON to stdout
   --sarif                      write diagnostics as SARIF 2.1.0 to stdout
   -V, --version                print the version and exit

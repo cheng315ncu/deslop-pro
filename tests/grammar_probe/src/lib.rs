@@ -211,6 +211,8 @@ public:
             name: "dart",
             language: tree_sitter_dart::LANGUAGE.into(),
             valid_source: r#"
+part 'extra.dart';
+
 enum Status {
   ok,
   failed,
@@ -239,7 +241,8 @@ extension StatusLabel on Status {
 }
 
 Future<String> loadGreeting(String target) async {
-  final greeter = Greeter('hello');
+  final (prefix, _) = ('hello', 1);
+  final greeter = Greeter(prefix);
   return await Future.value(greeter.greet(target));
 }
 "#,
@@ -281,6 +284,8 @@ class Broken {
             valid_source: r#"
 package sample.probe
 
+import kotlin.collections.List as Items
+
 typealias ItemId = String
 
 interface Greeter {
@@ -296,6 +301,8 @@ data class User(val id: ItemId, val label: String)
 class ConsoleGreeter(private val prefix: String = Defaults.PREFIX) : Greeter {
     override fun greet(name: String): String = "$prefix, $name"
 }
+
+fun Items<User>.labels() = map { it.label }
 
 fun formatGreeting(user: User, greeter: Greeter): String {
     return greeter.greet(user.label)
@@ -324,6 +331,7 @@ class Broken(val x: Int {
                 "User",
                 "ConsoleGreeter",
                 "greet",
+                "labels",
                 "formatGreeting",
             ],
         }

@@ -38,6 +38,7 @@ tests/fixtures/new_module_cycle/replay.sh target/release/deslop
 - [What counts as new](docs/comparison.md), and how to record an exception
 - [A GitHub Actions workflow](docs/examples/deslop.yml) that starts in report-only mode
 - [How often the rules are right](benchmarks/README.md)
+- [Language support and experimental grammars](docs/language-support.md)
 
 ## Install
 
