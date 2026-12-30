@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import platform
 import statistics
 import subprocess
 import sys
@@ -168,7 +169,7 @@ def validate_delta(repo, report, delta):
         )
 
 
-def check(repo, args, reviews):
+def workspace(repo, args):
     root = (args.directory / repo["name"]).resolve()
     if git(root, "rev-parse", "HEAD").strip() != repo["revision"] or git(
         root, "status", "--porcelain"
@@ -189,6 +190,55 @@ def check(repo, args, reviews):
     actual = {row["language"] for row in files.values()}
     if required != actual:
         sys.exit(f"{root}: requested {required}, got {actual}")
+    return root, files, warnings
+
+
+def measure_both(repo, args, root):
+    report, full = measure(args.tool, root, repo["languages"], args.rounds)
+    delta, base = measure(
+        args.tool, root, repo["languages"], args.rounds, "--base", "HEAD"
+    )
+    validate_delta(repo, report, delta)
+    return report, full, base
+
+
+def scale_inventory(repo, files):
+    lines = sum(row["lines"] for row in files.values())
+    if repo["required_file"] not in files or lines < repo["minimum_lines"]:
+        sys.exit(f"{repo['name']}: incomplete scale inventory ({lines} lines)")
+    return lines
+
+
+def check_scale(repo, args):
+    root, files, warnings = workspace(repo, args)
+    lines = scale_inventory(repo, files)
+    report, full, base = measure_both(repo, args, root)
+    print(
+        f"{repo['name']}: {len(files)} files, {lines} lines, {report['count']} findings, "
+        f"{full['median_s']}s full, {base['median_s']}s compared"
+    )
+    return {
+        "name": repo["name"],
+        "revision": repo["revision"],
+        "machine": platform.machine(),
+        "os": platform.system(),
+        "cpus": len(os.sched_getaffinity(0))
+        if hasattr(os, "sched_getaffinity")
+        else os.cpu_count(),
+        "rayon_threads": os.environ.get("RAYON_NUM_THREADS"),
+        "files": len(files),
+        "lines": lines,
+        "required_file": repo["required_file"],
+        "existing": report["count"],
+        "full": full,
+        "base_head": base,
+        "warnings": warnings,
+    }
+
+
+def check(repo, args, reviews):
+    root, files, warnings = workspace(repo, args)
+    required = set(repo["languages"].split(","))
     available = set(tracked(root, required))
     if extra := files.keys() - available:
         sys.exit(f"{root}: unexpected files {sorted(extra)[:3]}")
@@ -198,9 +248,7 @@ def check(repo, args, reviews):
         if not stats or not 0 <= stats["resolved"] <= stats["attempted"]:
             sys.exit(f"{root}: invalid resolution counters for {row['path']}")
         lookups[row["language"]].update(stats)
-    report, full = measure(args.tool, root, languages, args.rounds)
-    delta, base = measure(args.tool, root, languages, args.rounds, "--base", "HEAD")
-    validate_delta(repo, report, delta)
+    report, full, base = measure_both(repo, args, root)
     checks = layout(root, files)
     findings = []
     for diagnostic in report["diagnostics"]:
@@ -238,7 +286,7 @@ def check(repo, args, reviews):
         "lookups": lookups,
         "full": full,
         "base_head": base,
-        "existing": len(delta["comparison"]["existing"]),
+        "existing": report["count"],
         "diagnostics": findings,
         "warnings": [w for w in warnings if not w.startswith("deslop: experimental ")],
     }
@@ -280,11 +328,18 @@ def main():
         action="store_true",
         help="leave holdout repositories untouched",
     )
+    parser.add_argument(
+        "--scale",
+        action="store_true",
+        help="run the large Rust regression separately from the precision scorecard",
+    )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     repos = [
         r for r in config["repository"] if not args.development or not r["holdout"]
     ]
+    if args.scale:
+        repos = [config["scale"]]
     if args.action == "fetch":
         with ThreadPoolExecutor(3) as pool:
             list(pool.map(lambda repo: fetch(repo, args.directory), repos))
@@ -292,6 +347,11 @@ def main():
     if not args.tool or args.rounds < 1:
         parser.error("check requires an executable and at least one round")
     args.tool = args.tool.resolve(strict=True)
+    if args.scale:
+        result = check_scale(config["scale"], args)
+        if args.output:
+            args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+        return
     names = {repo["name"] for repo in repos}
     all_reviews = load_reviews(HERE / "labels/experimental.jsonl", config["repository"])
     reviews = {k: entry for k, entry in all_reviews.items() if k[0] in names}

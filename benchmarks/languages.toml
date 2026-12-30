@@ -1,5 +1,15 @@
 # Keep holdouts out of tuning. Recheck licenses and regenerate reviews when updating pins.
 
+[scale]
+name = "zeroclaw"
+url = "https://github.com/zeroclaw-labs/zeroclaw"
+revision = "33ae92cb4603c2664616a04c4e1abb7a2a175d27"
+license = "MIT OR Apache-2.0"
+license_file = "LICENSE-MIT"
+languages = "rust"
+required_file = "apps/zerocode/src/diff.rs"
+minimum_lines = 1000000
+
 [[repository]]
 name = "android-architecture-samples"
 url = "https://github.com/android/architecture-samples"

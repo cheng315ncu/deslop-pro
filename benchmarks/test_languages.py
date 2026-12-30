@@ -6,7 +6,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from languages import HERE, group, layout, scores, validate_delta
+from languages import HERE, group, layout, scale_inventory, scores, validate_delta
 from reviews import assess, evidence, load_reviews
 from scorecard import wilson
 
@@ -92,6 +92,13 @@ class ReviewTests(unittest.TestCase):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_scale_requires_the_original_reproducer_and_a_large_checkout(self):
+        repo = {"name": "large", "required_file": "diff.rs", "minimum_lines": 10}
+        self.assertEqual(scale_inventory(repo, {"diff.rs": {"lines": 10}}), 10)
+        for files in ({"diff.rs": {"lines": 9}}, {"other.rs": {"lines": 10}}):
+            with self.assertRaises(SystemExit):
+                scale_inventory(repo, files)
+
     def test_unknowns_count_against_the_lower_bound(self):
         cases = [
             {"language": "cpp", "rule": "module-cycle", "label": label}

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       language_samples:
-        description: Benchmark the experimental frontends on pinned public projects
+        description: Benchmark the experimental frontends and replay ZeroClaw on pinned revisions
         type: boolean
         default: false
   push:
@@ -124,12 +124,17 @@ jobs:
           python3 -B benchmarks/languages.py fetch "$samples"
           python3 -B benchmarks/languages.py check "$samples" target/release/deslop \
             --rounds 3 --output "$RUNNER_TEMP/language-results.json"
+          python3 -B benchmarks/languages.py fetch "$samples" --scale
+          python3 -B benchmarks/languages.py check "$samples" target/release/deslop \
+            --scale --rounds 3 --output "$RUNNER_TEMP/scale-results.json"
 
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'workflow_dispatch' && inputs.language_samples
         with:
           name: language-results
-          path: ${{ runner.temp }}/language-results.json
+          path: |
+            ${{ runner.temp }}/language-results.json
+            ${{ runner.temp }}/scale-results.json
           if-no-files-found: error
 
       - name: Replay the README's example
