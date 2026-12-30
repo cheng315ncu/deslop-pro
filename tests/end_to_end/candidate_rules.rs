@@ -1973,3 +1973,95 @@ fn the_repository_passes_its_own_check() {
 
 const CONTRACT: &str = "speculative-abstraction";
 const WRAPPER: &str = "thin-wrapper";
+
+fn shadow_run(
+    test: &str,
+    fixture: &str,
+    code: &str,
+    flags: &[&str],
+) -> (Option<i32>, serde_json::Value) {
+    let dir = workspace(fixture, None, test);
+    let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+    write(&dir, "src/lib.rs", &format!("{lib}\npub mod shadow;\n"));
+    write(&dir, "src/shadow.rs", code);
+    let mut args = vec!["--json"];
+    args.extend(flags);
+    let result = run_without_path(&dir, &args);
+    assert!(
+        matches!(result.code, Some(0 | 1)),
+        "{test}: {}",
+        result.stderr
+    );
+    assert!(result.stderr.is_empty(), "{test}: {}", result.stderr);
+    (result.code, serde_json::from_str(&result.stdout).unwrap())
+}
+
+const SHADOW_OPTION_LET: &str = "pub fn f(x: Option<usize>) { let x = x.map(|n| n); let _ = x; }\n";
+const SHADOW_OPTION_UNWRAP: &str =
+    "pub fn g(x: Option<usize>) -> usize { let x = x.map(|n| n); x.unwrap_or(0) }\n";
+
+#[test]
+fn rust_swallowed_error_shadowing_option_does_not_overflow_or_report() {
+    let (code, value) = shadow_run("shadow-option-let", "clean", SHADOW_OPTION_LET, &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(value["count"], 0);
+}
+
+#[test]
+fn rust_silent_fallback_shadowing_option_does_not_overflow_or_report() {
+    let (code, value) = shadow_run("shadow-option-unwrap", "clean", SHADOW_OPTION_UNWRAP, &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(value["count"], 0);
+}
+
+#[test]
+
+fn rust_shadowing_prior_result_still_reports_the_sink() {
+    let base = workspace("clean", None, "shadow-result");
+    for (sink, rule) in [
+        ("let _ = x;", "swallowed-error"),
+        ("x.ok();", "swallowed-error"),
+        ("x.map(|n| n);", "swallowed-error"),
+        ("x.unwrap_or(0);", "silent-fallback"),
+        ("x.unwrap_or_default();", "silent-fallback"),
+        ("x.unwrap_or_else(|_| 0);", "silent-fallback"),
+        ("x.ok().unwrap_or(0);", "silent-fallback"),
+    ] {
+        let code = format!(
+            "pub fn f(s: &str) {{ let x = s.parse::<usize>(); let x = x.map(|n| n); {sink} }}"
+        );
+        write(&base, "src/lib.rs", &code);
+        let result = run_without_path(&base, &["--json"]);
+        assert_eq!(result.code, Some(1), "{sink}: {}", result.stderr);
+        let json: serde_json::Value = serde_json::from_str(&result.stdout).unwrap();
+        assert_eq!(json["count"], 1, "{sink}: {json}");
+        assert_eq!(json["diagnostics"][0]["lint"], rule, "{sink}");
+    }
+}
+
+#[test]
+fn rust_shadowing_stops_at_the_most_recent_binding() {
+    let code = "pub fn f(s: &str) { let x = s.parse::<usize>(); let x = Some(1usize); let x = x.map(|n| n); let _ = x; }";
+    let (exit, value) = shadow_run("shadow-nearest", "clean", code, &[]);
+    assert_eq!(exit, Some(0));
+    assert_eq!(value["count"], 0);
+}
+
+#[test]
+fn module_cycle_rule_survives_rust_shadowing_and_reports_only_cycle() {
+    let code = format!("{SHADOW_OPTION_LET}{SHADOW_OPTION_UNWRAP}");
+    let (exit, value) = shadow_run(
+        "shadow-module-cycle",
+        "module_cycle",
+        &code,
+        &["--rule", "module-cycle"],
+    );
+    assert_eq!(exit, Some(1));
+    let got: Vec<_> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["lint"].as_str().unwrap(), d["key"].as_str().unwrap()))
+        .collect();
+    assert_eq!(got, [("module-cycle", "net::kinds,net::socket")]);
+}
