@@ -4,6 +4,7 @@
 
 mod discovery;
 mod kotlin;
+mod native;
 
 use super::query::line_count;
 use super::summary::{AccessMode, FileSummary, LocalDeclId, ModuleScope, RawRef, RawRefKind};
@@ -179,6 +180,9 @@ pub(super) fn append(
     let groups = discovery::collect(root, languages)?;
     if !groups.kotlin.is_empty() {
         kotlin::analyze(&groups.kotlin, &mut project)?;
+    }
+    if !groups.native.is_empty() {
+        native::analyze(&groups.native, &mut project)?;
     }
     if project.warnings > 10 {
         eprintln!(

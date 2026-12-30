@@ -27,6 +27,7 @@ impl Language {
         Language::Go,
         Language::Python,
         Language::Kotlin,
+        Language::Cpp,
     ];
 
     pub fn experimental(self) -> bool {

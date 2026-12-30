@@ -118,3 +118,55 @@ fn kotlin_alias_uses_a_package_not_a_source_directory() {
         3,
     );
 }
+
+#[test]
+fn cpp_namespaced_calls_across_directories() {
+    cycle(
+        "c++",
+        &[
+            ("CMakeLists.txt", "project(shop)\n"),
+            ("a/a.hpp", "namespace shop { int submit(); }\n"),
+            (
+                "a/a.cpp",
+                "#include \"../b/b.hpp\"\nnamespace shop { int submit() { return shop::price(); } }\n",
+            ),
+            ("b/b.hpp", "namespace shop { int price(); }\n"),
+            (
+                "b/b.cpp",
+                "#include \"../a/a.hpp\"\nnamespace shop { int price() { return 1; } }\n",
+            ),
+        ],
+        "b/b.cpp",
+        "#include \"../a/a.hpp\"\nnamespace shop { int price() { return shop::submit(); } }\n",
+        2,
+    );
+}
+
+#[test]
+fn cmake_build_interface_resolves_local_headers_without_install_or_conditional_directories() {
+    let root = repository(
+        "cmake-interfaces",
+        &[
+            (
+                "CMakeLists.txt",
+                r#"project(example)
+target_include_directories(app PUBLIC
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  "$<INSTALL_INTERFACE:installed>"
+  $<BUILD_INTERFACE:$<IF:$<CONFIG:Debug>,dev,release>>)
+"#,
+            ),
+            (
+                "app.cpp",
+                "#include <api.h>\n#include <deployment.h>\n#include <variant.h>\n",
+            ),
+            ("include/api.h", "int api();\n"),
+            ("installed/deployment.h", "int deployed();\n"),
+            ("dev/variant.h", "int debug();\n"),
+            ("release/variant.h", "int optimised();\n"),
+        ],
+    );
+    let files = run_without_path(&root, &["--lang=cpp", "--list-files"]);
+    assert_eq!(files.code, Some(0), "{}", files.stderr);
+    assert_eq!(files.stdout, "app.cpp\ninclude/api.h\n");
+}
